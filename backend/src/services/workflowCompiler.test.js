@@ -25,6 +25,12 @@ test('compiles the sample React Flow graph in dependency order', () => {
   assert.equal(result.nodeCount, 3)
 })
 
+test('preserves opt-in webhook action configuration during compilation', () => {
+  const nodes = graph.nodes.map((node) => node.id === 'alert-1' ? { ...node, data: { ...node.data, webhookEnabled: true } } : node)
+  const result = compileWorkflow({ ...graph, nodes })
+  assert.equal(result.executionPlan[2].config.webhookEnabled, true)
+})
+
 test('rejects missing edge endpoints', () => {
   assert.throws(() => compileWorkflow({ ...graph, edges: [{ source: 'missing', target: 'filter-1' }] }), /existing source and target/)
 })

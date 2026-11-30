@@ -50,7 +50,7 @@ export function evaluateCompiledWorkflow(workflow, reading, buffers = rollingSam
       } else if (operators[step.config.operator]?.(output, step.config.threshold)) {
         status = 'triggered'
         detail = `Threshold met: ${output} ${step.config.operator} ${step.config.threshold}.`
-        alerts.push({ nodeId: step.nodeId, name: step.config.name, message: step.config.message, value: output, operator: step.config.operator, threshold: step.config.threshold })
+        alerts.push({ nodeId: step.nodeId, name: step.config.name, message: step.config.message, value: output, operator: step.config.operator, threshold: step.config.threshold, webhookEnabled: step.config.webhookEnabled === true })
       } else {
         detail = `Threshold not met: ${output} is not ${step.config.operator} ${step.config.threshold}.`
       }

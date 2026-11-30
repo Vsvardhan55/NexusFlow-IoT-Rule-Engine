@@ -1,5 +1,6 @@
 import { getDatabase } from '../config/database.js'
 import { evaluateCompiledWorkflow } from './workflowPlanRunner.js'
+import { deliverWebhook } from './webhookDelivery.js'
 
 export async function executeActiveWorkflows(reading, io) {
   const db = getDatabase()
@@ -9,6 +10,17 @@ export async function executeActiveWorkflows(reading, io) {
       const result = evaluateCompiledWorkflow(workflow, reading)
       if (!result.matched) continue
       const now = new Date()
+      const webhookDeliveries = []
+      for (const alert of result.alerts.filter((item) => item.webhookEnabled)) {
+        const delivery = await deliverWebhook({
+          event: 'workflow.alert.triggered',
+          occurredAt: new Date().toISOString(),
+          workflow: { id: String(workflow._id), name: workflow.name },
+          alert: { nodeId: alert.nodeId, name: alert.name, message: alert.message, value: alert.value, operator: alert.operator, threshold: alert.threshold },
+          telemetry: { deviceId: reading.metadata.deviceId, metric: reading.metadata.metric, value: reading.value, unit: reading.unit || '', timestamp: reading.timestamp || null },
+        })
+        webhookDeliveries.push({ nodeId: alert.nodeId, ...delivery })
+      }
       const execution = {
         workflowId: workflow._id,
         workflowName: workflow.name,
@@ -19,6 +31,7 @@ export async function executeActiveWorkflows(reading, io) {
         status: result.alerts.length ? 'triggered' : 'completed',
         nodeResults: result.nodeResults,
         triggeredAlerts: result.alerts,
+        webhookDeliveries,
         startedAt: now,
         completedAt: new Date(),
       }

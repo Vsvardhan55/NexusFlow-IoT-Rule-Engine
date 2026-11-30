@@ -7,7 +7,7 @@ const workflow = {
   compiled: { executionPlan: [
     { nodeId: 'sensor', operation: 'read-telemetry', inputs: [], config: { metric: 'vibration', deviceId: 'turbine-01', unit: 'mm/s' } },
     { nodeId: 'average', operation: 'moving-average', inputs: ['sensor'], config: { windowSize: 2 } },
-    { nodeId: 'alert', operation: 'trigger-alert', inputs: ['average'], config: { name: 'High vibration', operator: '>', threshold: 10, message: 'Vibration too high' } },
+    { nodeId: 'alert', operation: 'trigger-alert', inputs: ['average'], config: { name: 'High vibration', operator: '>', threshold: 10, message: 'Vibration too high', webhookEnabled: true } },
   ] },
 }
 const reading = (value) => ({ metadata: { deviceId: 'turbine-01', metric: 'vibration' }, value, unit: 'mm/s' })
@@ -22,6 +22,7 @@ test('executes sensor, rolling average and threshold alert on live readings', ()
   assert.equal(second.nodeResults[1].value, 11)
   assert.equal(second.alerts.length, 1)
   assert.equal(second.alerts[0].message, 'Vibration too high')
+  assert.equal(second.alerts[0].webhookEnabled, true)
 })
 
 test('does not execute a workflow for a different sensor or metric', () => {

@@ -5,6 +5,10 @@ import { compileWorkflow } from '../services/workflowCompiler.js'
 
 const router = Router()
 
+router.get('/webhook-status', (_req, res) => {
+  res.json({ success: true, data: { configured: Boolean(process.env.NEXUSFLOW_WEBHOOK_URL), signingEnabled: Boolean(process.env.NEXUSFLOW_WEBHOOK_SECRET) } })
+})
+
 router.post('/compile', (req, res) => {
   try { res.json({ success: true, data: compileWorkflow(req.body) }) }
   catch (error) { res.status(400).json({ success: false, message: error.message }) }

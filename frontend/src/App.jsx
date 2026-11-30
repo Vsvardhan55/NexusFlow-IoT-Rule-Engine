@@ -33,8 +33,8 @@ const initialEdges = [
   { id: 'e1-2', source: 'sensor-1', target: 'filter-1', animated: true, type: 'smoothstep', markerEnd: { type: MarkerType.ArrowClosed }, style: { stroke: '#7c8cff', strokeWidth: 2 } },
   { id: 'e2-3', source: 'filter-1', target: 'alert-1', animated: true, type: 'smoothstep', markerEnd: { type: MarkerType.ArrowClosed }, style: { stroke: '#7c8cff', strokeWidth: 2 } },
 ]
-function NodeShell({ children, kind, icon: Icon, title, subtitle, selected }) {
-  return <div className={`flow-node ${kind} ${selected ? 'selected' : ''}`}>
+function NodeShell({ children, kind, icon: Icon, title, subtitle, selected, flowing }) {
+  return <div className={`flow-node ${kind} ${selected ? 'selected' : ''} ${flowing ? 'flowing' : ''}`}>
     <Handle type="target" position={Position.Left} />
     <div className="node-heading">
       <span className="node-icon"><Icon size={16} /></span>
@@ -47,24 +47,24 @@ function NodeShell({ children, kind, icon: Icon, title, subtitle, selected }) {
   </div>
 }
 function SensorNode({ data, selected }) {
-  return <NodeShell kind="sensor" icon={Radio} title="DATA SOURCE" subtitle={data.subtitle} selected={selected}>
+  return <NodeShell kind="sensor" icon={Radio} title="DATA SOURCE" subtitle={data.subtitle} selected={selected} flowing={data.isFlowing}>
     <div className="node-main-row"><strong>{data.label}</strong><span className="live-dot" /></div>
     <div className="node-metric">{data.metric}<small>{data.unit}</small></div>
     <div className="node-foot"><span><span className="tiny-dot" /> {data.status}</span><span>Live feed</span></div>
   </NodeShell>
 }
 function FilterNode({ data, selected }) {
-  return <NodeShell kind="filter" icon={SlidersHorizontal} title="PROCESSING" subtitle={data.subtitle} selected={selected}>
+  return <NodeShell kind="filter" icon={SlidersHorizontal} title="PROCESSING" subtitle={data.subtitle} selected={selected} flowing={data.isFlowing}>
     <strong>{data.label}</strong>
     <div className="node-config"><span>Window size</span><b>{data.window}</b></div>
     <div className="node-foot"><span>Moving average</span><span>{Number.isFinite(data.latestAverage) ? data.latestAverage.toFixed(2) : 'Waiting'}</span></div>
   </NodeShell>
 }
 function AlertNode({ data, selected }) {
-  return <NodeShell kind="alert" icon={Bell} title="ACTION" subtitle={data.subtitle} selected={selected}>
+  return <NodeShell kind="alert" icon={Bell} title="ACTION" subtitle={data.subtitle} selected={selected} flowing={data.isFlowing}>
     <strong>{data.label}</strong>
     <div className="node-config"><span>Trigger when</span><b>{data.condition}</b></div>
-    <div className="node-foot"><span>In-app notification</span><span className="enabled-pill">Enabled</span></div>
+    <div className="node-foot"><span>{data.webhookEnabled ? 'In-app + webhook' : 'In-app notification'}</span><span className="enabled-pill">Enabled</span></div>
   </NodeShell>
 }
 const nodeTypes = { sensorNode: SensorNode, filterNode: FilterNode, alertNode: AlertNode }
@@ -77,6 +77,7 @@ function toExecutionRecord(execution) {
     status: execution.status === 'triggered' ? 'Triggered' : 'Completed',
     triggeredCount: (execution.triggeredAlerts || []).length,
     durationMs: Math.max(0, new Date(execution.completedAt).getTime() - new Date(execution.startedAt).getTime()),
+    webhooks: execution.webhookDeliveries || [],
     steps: (execution.nodeResults || []).map((step) => ({
       nodeId: step.nodeId,
       status: step.status === 'triggered' ? 'Triggered' : step.status === 'skipped' ? 'Skipped' : 'Completed',
@@ -226,6 +227,11 @@ function ExecutionDetails({ record }) {
       <div><b>{step.nodeId}</b><small>{step.detail || step.status}</small></div>
       <span>{step.value == null ? '—' : Number(step.value).toFixed(2)}</span>
     </div>)}
+    {(record.webhooks || []).map((delivery, index) => <div className="execution-step webhook-result" key={`${delivery.nodeId}-${index}`}>
+      <span className={`step-indicator ${delivery.status === 'delivered' ? 'completed' : 'skipped'}`} />
+      <div><b>Webhook · {delivery.nodeId}</b><small>{delivery.reason || `HTTP ${delivery.httpStatus || '—'}`}</small></div>
+      <span>{delivery.status}</span>
+    </div>)}
   </div>
 }
 
@@ -255,6 +261,7 @@ function App() {
   const [selectedDeviceFilter, setSelectedDeviceFilter] = useState('')
   const [executionMetrics, setExecutionMetrics] = useState({ totalExecutions: 0, triggeredExecutions: 0 })
   const [pipelineStats, setPipelineStats] = useState({ received: 0, processed: 0, failed: 0, queued: 0, inFlight: 0, lastProcessedAt: null, lastError: null })
+  const [webhookStatus, setWebhookStatus] = useState({ configured: false, signingEnabled: false })
 
   const onConnect = useCallback((params) => setEdges((eds) => addEdge({
     ...params, type: 'smoothstep', animated: true,
@@ -266,7 +273,7 @@ function App() {
     const config = {
       sensorNode: { label: 'New Sensor', subtitle: 'Telemetry · sensor-new', metric: '0.0', metricName: 'vibration', deviceId: 'sensor-new', unit: 'units', status: 'Waiting' },
       filterNode: { label: 'Threshold Filter', subtitle: 'Signal processing', window: '5 samples' },
-      alertNode: { label: 'Webhook Action', subtitle: 'Action trigger', condition: 'Value > 100' },
+      alertNode: { label: 'Webhook Action', subtitle: 'Action trigger', condition: 'Value > 100', webhookEnabled: false },
     }
     const id = `${type}-${Date.now()}`
     setNodes((nds) => [...nds, { id, type, position: { x: 120 + nds.length * 35, y: 330 + (nds.length % 3) * 35 }, data: config[type] }])
@@ -350,6 +357,10 @@ function App() {
       .then((response) => response.json())
       .then((result) => { if (!disposed && result.success) setExecutionMetrics(result.data) })
       .catch(() => {})
+    apiFetch(`${apiBase}/api/workflows/webhook-status`)
+      .then((response) => response.json())
+      .then((result) => { if (!disposed && result.success) setWebhookStatus(result.data) })
+      .catch(() => {})
     const attach = () => {
       if (disposed || typeof window.io !== 'function') return
       socket = window.io(apiBase, { auth: { token: authToken }, transports: ['websocket', 'polling'], reconnection: true })
@@ -361,6 +372,13 @@ function App() {
           localStorage.setItem('nexusflow-execution-history', JSON.stringify(updated))
           return updated
         })
+        const flowingIds = (execution.nodeResults || []).filter((step) => step.status !== 'skipped').map((step) => step.nodeId)
+        setNodes((current) => current.map((node) => ({ ...node, data: { ...node.data, isFlowing: flowingIds.includes(node.id) } })))
+        setEdges((current) => current.map((edge) => ({ ...edge, className: flowingIds.includes(edge.source) && flowingIds.includes(edge.target) ? 'flowing-edge' : '', animated: flowingIds.includes(edge.source) && flowingIds.includes(edge.target) })))
+        window.setTimeout(() => {
+          setNodes((current) => current.map((node) => ({ ...node, data: { ...node.data, isFlowing: false } })))
+          setEdges((current) => current.map((edge) => ({ ...edge, className: '', animated: true })))
+        }, 1100)
         setExecutionMetrics((current) => ({
           totalExecutions: current.totalExecutions + 1,
           triggeredExecutions: current.triggeredExecutions + (execution.status === 'triggered' ? 1 : 0),
@@ -550,6 +568,8 @@ function App() {
                 <input id="alert-condition" className="field-input" value={selectedNode.data.condition || ''} placeholder="Value > 50" maxLength={80} onChange={(event) => updateSelectedNode({ condition: event.target.value })} />
                 <label htmlFor="alert-message">Alert message</label>
                 <input id="alert-message" className="field-input" value={selectedNode.data.message || ''} placeholder="Threshold exceeded" maxLength={200} onChange={(event) => updateSelectedNode({ message: event.target.value })} />
+                <label className="webhook-toggle"><input type="checkbox" checked={Boolean(selectedNode.data.webhookEnabled)} onChange={(event) => updateSelectedNode({ webhookEnabled: event.target.checked })} /> Send outbound webhook when triggered</label>
+                <small className="inspector-help">{webhookStatus.configured ? 'Webhook endpoint is configured on the backend.' : 'Set NEXUSFLOW_WEBHOOK_URL in backend/.env to enable delivery.'} {webhookStatus.signingEnabled ? 'HMAC signing is enabled.' : 'Optional signing: set NEXUSFLOW_WEBHOOK_SECRET.'}</small>
                 <small className="inspector-help">Supported operators: &gt;, &gt;=, &lt;, &lt;=, ==, != followed by a number.</small>
               </>}
 

@@ -67,7 +67,7 @@ export function compileWorkflow(graph) {
     const condition = String(data.condition || 'Value > 50')
     const match = condition.match(/(>=|<=|==|!=|>|<)\s*(-?\d+(?:\.\d+)?)/)
     if (!match) fail(`Alert node ${id} must have a supported numeric threshold condition.`)
-    return { order: index + 1, nodeId: id, type: node.type, operation: 'trigger-alert', inputs, config: { name: String(data.label || 'Alert'), operator: match[1], threshold: Number(match[2]), message: String(data.message || data.label || 'Workflow alert') } }
+    return { order: index + 1, nodeId: id, type: node.type, operation: 'trigger-alert', inputs, config: { name: String(data.label || 'Alert'), operator: match[1], threshold: Number(match[2]), message: String(data.message || data.label || 'Workflow alert'), webhookEnabled: data.webhookEnabled === true } }
   })
 
   return { workflowName: String(graph.name || 'Untitled workflow'), nodeCount: nodes.length, edgeCount: edges.length, compiledAt: new Date().toISOString(), executionPlan: plan }

@@ -109,3 +109,14 @@
 .danger-button{justify-self:start;display:flex;align-items:center;gap:8px;margin-top:17px;padding:9px 12px;border:1px solid #f0d6d4;border-radius:7px;background:#fff8f7;color:#bd625b;font-size:10px;font-weight:700;cursor:pointer}
 @media(max-width:900px){.workspace-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.workspace-page-heading{align-items:flex-start;flex-direction:column;gap:12px}.workspace-stats{grid-template-columns:1fr 1fr}.workspace-card-panel{padding:13px}.section-title{align-items:flex-start;flex-direction:column}}
+
+
+/* Week 4: live execution feedback and webhook action configuration. */
+.flow-node.flowing{border-color:#39bf91;box-shadow:0 0 0 3px #39bf9128,0 0 22px #39bf9160;animation:node-flow-pulse .9s ease-in-out}
+.flowing-edge .react-flow__edge-path{stroke:#31bd8d!important;stroke-width:3.5!important;filter:drop-shadow(0 0 5px #31bd8d);animation:edge-flow-dash .65s linear infinite}
+@keyframes node-flow-pulse{0%,100%{transform:scale(1)}35%{transform:scale(1.025)}}
+@keyframes edge-flow-dash{to{stroke-dashoffset:-18}}
+.webhook-toggle{display:flex;align-items:center;gap:8px;margin-top:13px;color:#56627a;font-size:9px;font-weight:600;cursor:pointer}
+.webhook-toggle input{accent-color:#6979e8;width:13px;height:13px;margin:0}
+.webhook-result{background:#f8fafc;border-radius:6px;padding:7px 8px;margin-top:5px}
+@media(prefers-reduced-motion:reduce){.flow-node.flowing,.flowing-edge .react-flow__edge-path{animation:none}}
