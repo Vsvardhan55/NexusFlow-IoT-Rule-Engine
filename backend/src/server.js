@@ -12,6 +12,7 @@ import authRoutes from './routes/auth.routes.js'
 import { requireAuth } from './middleware/auth.middleware.js'
 import { assertAuthConfiguration, verifyToken } from './services/auth.js'
 import { startTelemetryPipeline } from './services/telemetryPipeline.js'
+import { createRateLimiter } from './middleware/rateLimit.middleware.js'
 
 const app = express()
 const httpServer = createServer(app)
@@ -28,24 +29,24 @@ app.use((_req, res, next) => {
 app.use(cors({ origin: origins }))
 app.use(express.json({ limit: '1mb' }))
 
-// Lightweight per-IP request guard; tune limits through environment variables.
-const windows = new Map()
-app.use((req, res, next) => {
-  const now = Date.now(); const key = req.ip
-  const windowMs = Number(process.env.RATE_LIMIT_WINDOW_MS) || 60000
-  const max = Number(process.env.RATE_LIMIT_MAX) || 300
-  let entry = windows.get(key)
-  if (!entry || now - entry.start > windowMs) entry = { start: now, count: 0 }
-  entry.count += 1; windows.set(key, entry)
-  if (entry.count > max) return res.status(429).json({ success: false, message: 'Too many requests. Try again shortly.' })
-  next()
+// Bounded per-IP guards. Auth endpoints use a stricter independent budget.
+const apiRateLimit = createRateLimiter({
+  windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS) || 60_000,
+  max: Number(process.env.RATE_LIMIT_MAX) || 300,
+  maxKeys: Number(process.env.RATE_LIMIT_MAX_KEYS) || 10_000,
 })
+const authRateLimit = createRateLimiter({
+  windowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS) || 15 * 60_000,
+  max: Number(process.env.AUTH_RATE_LIMIT_MAX) || 20,
+  maxKeys: Number(process.env.RATE_LIMIT_MAX_KEYS) || 10_000,
+})
+app.use(apiRateLimit)
 
 app.get('/api/health', async (_req, res) => {
   try { await getDatabase().command({ ping: 1 }); res.json({ success: true, service: 'NexusFlow API', status: 'healthy', database: 'connected', timestamp: new Date().toISOString() }) }
   catch { res.status(503).json({ success: false, service: 'NexusFlow API', status: 'unavailable', database: 'disconnected' }) }
 })
-app.use('/api/auth', authRoutes)
+app.use('/api/auth', authRateLimit, authRoutes)
 // Sensor ingestion remains available for device publishers; dashboard reads require a session.
 app.use('/api/telemetry', (req, res, next) => req.method === 'POST' ? next() : requireAuth(req, res, next), telemetryRoutes)
 app.use('/api/rules', requireAuth, ruleRoutes)

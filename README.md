@@ -444,3 +444,7 @@ See `TODAYS_WORK_26_NOV_2026.md` for the implementation log and validation statu
 ## Latest development log
 
 See [`TODAYS_WORK_27_NOV_2026.md`](./TODAYS_WORK_27_NOV_2026.md) for the 27 November telemetry pipeline reliability and observability increment.
+
+## 01 December 2026 update
+
+This update adds bounded per-IP API rate limiting, a stricter independent auth-route budget, and lazy loading for the Recharts telemetry view. See [TODAYS_WORK_01_DEC_2026.md](./TODAYS_WORK_01_DEC_2026.md) for implementation details, environment variables, verification steps, and the recommended commit message. The in-memory limiter is process-local; use a shared store before horizontal scaling.
