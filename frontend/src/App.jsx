@@ -394,7 +394,7 @@ function App() {
       document.head.appendChild(script)
     }
     return () => { disposed = true; if (socket) socket.disconnect(); if (script?.parentNode) script.parentNode.removeChild(script) }
-  }, [authToken])
+  }, [authToken, setEdges, setNodes])
 
   const onNodeClick = (_, node) => { setSelectedNode(node); setShowInspector(true) }
 

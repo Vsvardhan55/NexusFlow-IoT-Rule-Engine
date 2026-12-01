@@ -39,3 +39,53 @@ test('records non-success webhook responses without throwing', async () => {
   assert.equal(result.status, 'failed')
   assert.equal(result.httpStatus, 503)
 })
+
+
+test('rejects non-HTTPS URLs and URLs containing credentials', async () => {
+  const insecure = await deliverWebhook({}, { url: 'http://hooks.example.com/events' })
+  const credentials = await deliverWebhook({}, { url: 'https://user:pass@hooks.example.com/events' })
+  assert.equal(insecure.status, 'failed')
+  assert.equal(credentials.status, 'failed')
+})
+
+test('does not follow redirects when posting a webhook', async () => {
+  let requestOptions
+  await deliverWebhook({ type: 'audit' }, {
+    url: 'https://hooks.example.com/events',
+    fetchImpl: async (_url, options) => {
+      requestOptions = options
+      return { ok: true, status: 200 }
+    },
+  })
+  assert.equal(requestOptions.redirect, 'error')
+})
+
+test('records fetch network errors as failed deliveries', async () => {
+  const result = await deliverWebhook({}, {
+    url: 'https://hooks.example.com/events',
+    fetchImpl: async () => { throw new Error('network unavailable') },
+  })
+  assert.equal(result.status, 'failed')
+  assert.equal(result.reason, 'Webhook request could not be completed.')
+})
+
+test('uses the configured timeout and abort signal', async () => {
+  let signal
+  const result = await deliverWebhook({}, {
+    url: 'https://hooks.example.com/events',
+    timeoutMs: 1,
+    fetchImpl: async (_url, options) => {
+      signal = options.signal
+      return await new Promise((_, reject) => {
+        signal.addEventListener('abort', () => {
+          const error = new Error('aborted')
+          error.name = 'AbortError'
+          reject(error)
+        }, { once: true })
+      })
+    },
+  })
+  assert.equal(signal.aborted, true)
+  assert.equal(result.status, 'failed')
+  assert.equal(result.reason, 'Webhook request timed out.')
+})
