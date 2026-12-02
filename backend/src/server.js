@@ -13,12 +13,18 @@ import { requireAuth } from './middleware/auth.middleware.js'
 import { assertAuthConfiguration, verifyToken } from './services/auth.js'
 import { startTelemetryPipeline } from './services/telemetryPipeline.js'
 import { createRateLimiter } from './middleware/rateLimit.middleware.js'
+import { createRequestMonitor } from './services/requestMonitor.js'
 
 const app = express()
+const requestMonitor = createRequestMonitor({
+  maxRoutes: Number(process.env.REQUEST_METRICS_MAX_ROUTES) || 50,
+  slowRequestMs: Number(process.env.SLOW_REQUEST_THRESHOLD_MS) || 1000,
+})
 const httpServer = createServer(app)
 const origins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173').split(',').map((value) => value.trim())
 const io = new Server(httpServer, { cors: { origin: origins, methods: ['GET', 'POST', 'PATCH', 'DELETE'] } })
 app.disable('x-powered-by')
+app.use(requestMonitor.middleware)
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'DENY')
@@ -42,6 +48,11 @@ const authRateLimit = createRateLimiter({
 })
 app.use(apiRateLimit)
 
+app.get('/api/ops/metrics', requireAuth, (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store')
+  res.json({ success: true, data: requestMonitor.getSnapshot() })
+})
+
 app.get('/api/health', async (_req, res) => {
   try { await getDatabase().command({ ping: 1 }); res.json({ success: true, service: 'NexusFlow API', status: 'healthy', database: 'connected', timestamp: new Date().toISOString() }) }
   catch { res.status(503).json({ success: false, service: 'NexusFlow API', status: 'unavailable', database: 'disconnected' }) }
@@ -53,7 +64,10 @@ app.use('/api/rules', requireAuth, ruleRoutes)
 app.use('/api/alerts', requireAuth, alertRoutes)
 app.use('/api/workflows', requireAuth, workflowRoutes)
 app.use((_req, res) => res.status(404).json({ success: false, message: 'Route not found.' }))
-app.use((error, _req, res, _next) => { console.error(error); res.status(500).json({ success: false, message: process.env.NODE_ENV === 'production' ? 'Internal server error.' : error.message }) })
+app.use((error, req, res, _next) => {
+  console.error(`[${req.requestId || 'no-request-id'}]`, error)
+  res.status(500).json({ success: false, requestId: req.requestId, message: process.env.NODE_ENV === 'production' ? 'Internal server error.' : error.message })
+})
 io.use((socket, next) => { try { socket.user = verifyToken(socket.handshake.auth?.token); next() } catch { next(new Error('Unauthorized socket connection.')) } })
 io.on('connection', (socket) => { console.log(`Authenticated socket connected: ${socket.id}`); socket.on('disconnect', () => console.log(`Socket disconnected: ${socket.id}`)) })
 const stopPipeline = startTelemetryPipeline(io)

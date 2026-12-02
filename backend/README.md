@@ -19,6 +19,7 @@ npm run dev
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/api/health` | API and database health |
+| GET | `/api/ops/metrics` | Authenticated process-local HTTP request diagnostics |
 | POST | `/api/telemetry` | Store one reading or a batch (max 1000) |
 | GET | `/api/telemetry/latest?limit=20&deviceId=turbine-01` | Latest readings |
 | GET | `/api/telemetry/stats` | Total readings and distinct devices |
@@ -117,3 +118,11 @@ Both endpoints require an authenticated session. The dashboard hydrates recent e
 ### Telemetry pipeline diagnostics
 
 `GET /api/telemetry/pipeline` (authenticated) returns process-local counters for readings received, queued, currently processing, completed, and failed. It also includes the last processing timestamp and most recent error message. The RxJS DB-backed evaluation concurrency is controlled by `TELEMETRY_PROCESSING_CONCURRENCY` (default `8`, maximum `32`). These counters reset when the backend process restarts and are intended for live diagnostics, not durable reporting.
+
+
+## HTTP request diagnostics (02 Dec 2026)
+
+- Every API request receives a generated `X-Request-Id` response header for log correlation.
+- Server-side errors include the same request ID in the JSON response and server log.
+- Authenticated operators can inspect `GET /api/ops/metrics` for request totals, status classes, average latency, slow-request counts, and bounded per-route counters.
+- Configure `REQUEST_METRICS_MAX_ROUTES` and `SLOW_REQUEST_THRESHOLD_MS` in `.env`. Metrics are in-memory and reset on restart; they are diagnostic counters, not a durable monitoring system. The endpoint requires a valid bearer token and sends `Cache-Control: no-store`.
