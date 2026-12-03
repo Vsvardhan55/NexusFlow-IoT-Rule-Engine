@@ -120,3 +120,21 @@
 .webhook-toggle input{accent-color:#6979e8;width:13px;height:13px;margin:0}
 .webhook-result{background:#f8fafc;border-radius:6px;padding:7px 8px;margin-top:5px}
 @media(prefers-reduced-motion:reduce){.flow-node.flowing,.flowing-edge .react-flow__edge-path{animation:none}}
+
+
+/* 03 Dec 2026: authenticated operational metrics panel. */
+.ops-panel{display:grid;gap:14px}
+.ops-live-pill{padding:5px 8px;border-radius:20px;background:#eafaf3;color:#21865d;font-size:8px;font-weight:800;letter-spacing:.5px;white-space:nowrap}
+.ops-metric-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.ops-metric-grid>div{display:grid;gap:7px;padding:13px;border:1px solid #edf0f6;border-radius:8px;background:#fbfcfe;min-width:0}
+.ops-metric-grid small{font-size:9px;color:#8994a8}
+.ops-metric-grid b{font:800 19px Manrope,sans-serif;color:#35415a;overflow-wrap:anywhere}
+.ops-metric-grid em{font:600 9px 'DM Sans',sans-serif;color:#8994a8;font-style:normal}
+.ops-status-line{display:flex;gap:8px;flex-wrap:wrap}
+.ops-status-line span{padding:6px 9px;border-radius:6px;background:#f5f6fa;color:#657189;font-size:9px}
+.ops-route-heading{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:2px}
+.ops-route-heading b{font-size:10px;color:#46526a}
+.ops-route-heading small,.ops-note{font-size:9px;color:#98a2b3}
+.ops-note{margin:0;line-height:1.6}
+.ops-table{min-width:520px}
+@media(max-width:760px){.ops-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-route-heading{align-items:flex-start;flex-direction:column}}

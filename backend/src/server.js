@@ -19,6 +19,7 @@ const app = express()
 const requestMonitor = createRequestMonitor({
   maxRoutes: Number(process.env.REQUEST_METRICS_MAX_ROUTES) || 50,
   slowRequestMs: Number(process.env.SLOW_REQUEST_THRESHOLD_MS) || 1000,
+  maxLatencySamples: Number(process.env.REQUEST_METRICS_MAX_LATENCY_SAMPLES) || 500,
 })
 const httpServer = createServer(app)
 const origins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173').split(',').map((value) => value.trim())

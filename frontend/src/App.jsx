@@ -157,6 +157,7 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [opsMetrics, setOpsMetrics] = useState(null)
   const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '')
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -179,6 +180,8 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
         const result = await request('/api/telemetry/history?limit=100'); setData(result.data || []); setStats({ count: result.count })
       } else if (page === 'Alerts') {
         const result = await request('/api/alerts?limit=100'); setData(result.data || []); setStats({ count: result.count })
+      } else if (page === 'Settings') {
+        const result = await request('/api/ops/metrics'); setOpsMetrics(result.data || null)
       }
     } catch (err) { setError(err.message || 'Unable to load this workspace page.') }
     finally { setLoading(false) }
@@ -201,7 +204,30 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
   return <div className="workspace-page">
     <div className="page-heading workspace-page-heading"><div><div className="eyebrow"><span className="eyebrow-dot" /> {titleText[0]}</div><h1>{titleText[1]}</h1><p>{titleText[2]}</p></div><button className="secondary-button" onClick={() => setRefreshKey((key) => key + 1)}><RefreshCw size={15}/> Refresh</button></div>
     {page === 'Overview' && <div className="workspace-stats">{statCard('Telemetry readings', stats.totalReadings, <Activity size={17}/>)}{statCard('Connected devices', stats.deviceCount, <Radio size={17}/>)}{statCard('Stored alerts', stats.alertCount, <Bell size={17}/>)}{statCard('Workflow executions', stats.totalExecutions, <GitBranch size={17}/>)}</div>}
-    {page === 'Settings' ? <div className="workspace-card-panel settings-panel"><div className="settings-row"><div className="settings-icon"><UserRound size={18}/></div><div><b>Signed-in account</b><p>{user?.name || 'Workspace member'} · {user?.email || 'No email available'}</p></div></div><div className="settings-row"><div className="settings-icon"><Server size={18}/></div><div><b>Backend API</b><p>{apiBase}</p><small>Configured using VITE_API_URL or the local development default.</small></div></div><div className="settings-row"><div className="settings-icon"><ShieldCheck size={18}/></div><div><b>Session security</b><p>Authenticated API requests use the current workspace session.</p></div></div><button className="danger-button" onClick={onSignOut}><LogOut size={15}/> Sign out</button></div> : null}
+    {page === 'Settings' ? <>
+      <div className="workspace-card-panel settings-panel">
+        <div className="settings-row"><div className="settings-icon"><UserRound size={18}/></div><div><b>Signed-in account</b><p>{user?.name || 'Workspace member'} · {user?.email || 'No email available'}</p></div></div>
+        <div className="settings-row"><div className="settings-icon"><Server size={18}/></div><div><b>Backend API</b><p>{apiBase}</p><small>Configured using VITE_API_URL or the local development default.</small></div></div>
+        <div className="settings-row"><div className="settings-icon"><ShieldCheck size={18}/></div><div><b>Session security</b><p>Authenticated API requests use the current workspace session.</p></div></div>
+        <button className="danger-button" onClick={onSignOut}><LogOut size={15}/> Sign out</button>
+      </div>
+      <section className="workspace-card-panel ops-panel">
+        <div className="section-title"><div><h3>API operational diagnostics</h3><p>Process-local HTTP metrics from the authenticated backend diagnostics endpoint.</p></div><span className="ops-live-pill">LIVE SNAPSHOT</span></div>
+        {opsMetrics ? <>
+          <div className="ops-metric-grid">
+            <div><small>Total requests</small><b>{Number(opsMetrics.totals?.requests || 0).toLocaleString()}</b></div>
+            <div><small>Average latency</small><b>{Number(opsMetrics.totals?.averageDurationMs || 0).toFixed(2)}<em> ms</em></b></div>
+            <div><small>p95 latency</small><b>{Number(opsMetrics.totals?.p95DurationMs || 0).toFixed(2)}<em> ms</em></b></div>
+            <div><small>Slow requests</small><b>{Number(opsMetrics.totals?.slowRequests || 0).toLocaleString()}</b></div>
+            <div><small>Server errors</small><b>{Number(opsMetrics.totals?.status5xx || 0).toLocaleString()}</b></div>
+          </div>
+          <div className="ops-status-line"><span>2xx {opsMetrics.totals?.status2xx || 0}</span><span>3xx {opsMetrics.totals?.status3xx || 0}</span><span>4xx {opsMetrics.totals?.status4xx || 0}</span><span>5xx {opsMetrics.totals?.status5xx || 0}</span><span>Recent latency samples {opsMetrics.totals?.latencySampleCount || 0}/{opsMetrics.totals?.latencySampleLimit || 0}</span></div>
+          <div className="ops-route-heading"><b>Route breakdown</b><small>Last captured: {opsMetrics.capturedAt ? new Date(opsMetrics.capturedAt).toLocaleString() : '—'}</small></div>
+          <div className="table-scroll"><table className="workspace-table ops-table"><thead><tr><th>Route</th><th>Requests</th><th>Average</th><th>Slow</th><th>5xx</th></tr></thead><tbody>{(opsMetrics.routes || []).map((route) => <tr key={route.route}><td><b>{route.route}</b></td><td>{route.count}</td><td>{Number(route.averageDurationMs || 0).toFixed(2)} ms</td><td>{route.slowCount}</td><td>{route.status5xx}</td></tr>)}</tbody></table></div>
+          <p className="ops-note">Metrics reset when the backend restarts. Percentiles use the most recent bounded latency sample window, not the full lifetime request history.</p>
+        </> : <div className="workspace-empty">No operational metrics are available yet.</div>}
+      </section>
+    </> : null}
     {page === 'Data sources' && <div className="workspace-card-panel source-guide"><h3>Telemetry ingestion endpoint</h3><p>Publishers can send sensor readings to the backend ingestion endpoint. Dashboard read access requires signing in.</p><code>POST {apiBase}/api/telemetry</code><pre>{JSON.stringify({ deviceId: 'turbine-01', metric: 'vibration', value: 42.8, unit: 'mm/s' }, null, 2)}</pre><p className="muted-note">Discovered devices appear below after their first telemetry reading is stored.</p></div>}
     {page === 'Overview' && <div className="workspace-card-panel"><div className="section-title"><div><h3>Recently discovered devices</h3><p>Latest devices observed by the ingestion service.</p></div><button className="text-button" onClick={() => onNavigate('Devices')}>View all devices →</button></div><DataTable page="Devices" data={data.slice(0, 5)} date={date}/></div>}
     {['Devices', 'Telemetry', 'Alerts', 'Data sources'].includes(page) && <div className="workspace-card-panel"><div className="section-title"><div><h3>{page === 'Devices' ? 'Registered devices' : page === 'Telemetry' ? 'Recent readings' : page === 'Alerts' ? 'Alert history' : 'Discovered data sources'}</h3><p>{stats.count ?? data.length} record{(stats.count ?? data.length) === 1 ? '' : 's'} returned by the API.</p></div></div>{page === 'Data sources' && <div className="source-table-spacer"/>}<DataTable page={page === 'Data sources' ? 'Devices' : page} data={data} date={date}/></div>}

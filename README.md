@@ -448,3 +448,7 @@ See [`TODAYS_WORK_27_NOV_2026.md`](./TODAYS_WORK_27_NOV_2026.md) for the 27 Nove
 ## 01 December 2026 update
 
 This update adds bounded per-IP API rate limiting, a stricter independent auth-route budget, and lazy loading for the Recharts telemetry view. See [TODAYS_WORK_01_DEC_2026.md](./TODAYS_WORK_01_DEC_2026.md) for implementation details, environment variables, verification steps, and the recommended commit message. The in-memory limiter is process-local; use a shared store before horizontal scaling.
+
+## Operational diagnostics update (03 Dec 2026)
+
+The Settings page now includes an authenticated API diagnostics panel backed by `GET /api/ops/metrics`. It shows request totals, average and p95 latency, slow requests, server errors, status classes, and route-level counters. The backend retains a bounded recent latency sample window (default 500) for p50/p95 calculations. See `TODAYS_WORK_03_DEC_2026.md` and `INTEGRATION_NOTE_03_DEC_2026.md` for implementation and verification steps.

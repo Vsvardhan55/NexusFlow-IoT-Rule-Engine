@@ -126,3 +126,8 @@ Both endpoints require an authenticated session. The dashboard hydrates recent e
 - Server-side errors include the same request ID in the JSON response and server log.
 - Authenticated operators can inspect `GET /api/ops/metrics` for request totals, status classes, average latency, slow-request counts, and bounded per-route counters.
 - Configure `REQUEST_METRICS_MAX_ROUTES` and `SLOW_REQUEST_THRESHOLD_MS` in `.env`. Metrics are in-memory and reset on restart; they are diagnostic counters, not a durable monitoring system. The endpoint requires a valid bearer token and sends `Cache-Control: no-store`.
+
+
+### Request latency distribution (03 Dec 2026)
+
+The authenticated `GET /api/ops/metrics` response now includes `maxDurationMs`, `lastRequestAt`, and recent-window `p50DurationMs` / `p95DurationMs` latency percentiles. The sample window is bounded by `REQUEST_METRICS_MAX_LATENCY_SAMPLES` (default 500) so request diagnostics do not grow without limit. Percentiles describe only the most recent retained samples; request totals and average duration remain process-lifetime counters until restart. The Settings page displays the diagnostics snapshot and bounded per-route breakdown.
