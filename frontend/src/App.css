@@ -138,3 +138,16 @@
 .ops-note{margin:0;line-height:1.6}
 .ops-table{min-width:520px}
 @media(max-width:760px){.ops-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-route-heading{align-items:flex-start;flex-direction:column}}
+
+.health-panel{display:grid;gap:13px}
+.health-status-pill{padding:5px 9px;border-radius:20px;font-size:9px;font-weight:800;letter-spacing:.45px;text-transform:uppercase}
+.health-status-pill.is-ready{background:#eafaf3;color:#21865d}
+.health-status-pill.is-unready{background:#fff1f0;color:#c64b48}
+.health-check-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.health-check-grid>div{display:grid;gap:8px;padding:13px;border:1px solid #edf0f6;border-radius:8px;background:#fbfcfe;min-width:0}
+.health-check-grid small{font-size:9px;color:#8994a8}
+.health-check-grid b{display:flex;align-items:center;gap:7px;font-size:11px;color:#46526a;overflow-wrap:anywhere}
+.health-indicator{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+.health-indicator.is-ready{background:#25a56f;box-shadow:0 0 0 3px #e4f7ee}
+.health-indicator.is-unready{background:#d85c57;box-shadow:0 0 0 3px #ffebe9}
+@media(max-width:760px){.health-check-grid{grid-template-columns:1fr}}

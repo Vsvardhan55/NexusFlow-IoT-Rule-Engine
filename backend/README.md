@@ -131,3 +131,11 @@ Both endpoints require an authenticated session. The dashboard hydrates recent e
 ### Request latency distribution (03 Dec 2026)
 
 The authenticated `GET /api/ops/metrics` response now includes `maxDurationMs`, `lastRequestAt`, and recent-window `p50DurationMs` / `p95DurationMs` latency percentiles. The sample window is bounded by `REQUEST_METRICS_MAX_LATENCY_SAMPLES` (default 500) so request diagnostics do not grow without limit. Percentiles describe only the most recent retained samples; request totals and average duration remain process-lifetime counters until restart. The Settings page displays the diagnostics snapshot and bounded per-route breakdown.
+
+### Health probes and dependency readiness (04 Dec 2026)
+
+- `GET /api/health/live` is a liveness probe. It reports that the Node.js process is responding and deliberately does not depend on MongoDB.
+- `GET /api/health/ready` is a readiness probe. It pings MongoDB and returns HTTP `200` when ready or `503` when the database check fails or times out.
+- `GET /api/health` remains available as a backward-compatible alias for the readiness check.
+- `HEALTH_CHECK_TIMEOUT_MS` controls the MongoDB readiness timeout (default `1500` ms).
+- Probe responses do not expose database connection strings or raw driver errors. Readiness is a point-in-time check, not a guarantee that later requests will succeed.

@@ -14,6 +14,7 @@ import { assertAuthConfiguration, verifyToken } from './services/auth.js'
 import { startTelemetryPipeline } from './services/telemetryPipeline.js'
 import { createRateLimiter } from './middleware/rateLimit.middleware.js'
 import { createRequestMonitor } from './services/requestMonitor.js'
+import { checkReadiness } from './services/healthCheck.js'
 
 const app = express()
 const requestMonitor = createRequestMonitor({
@@ -54,9 +55,28 @@ app.get('/api/ops/metrics', requireAuth, (_req, res) => {
   res.json({ success: true, data: requestMonitor.getSnapshot() })
 })
 
+// Liveness answers whether this process is running; it does not depend on MongoDB.
+app.get('/api/health/live', (_req, res) => {
+  res.json({ success: true, status: 'live', uptimeSeconds: Math.floor(process.uptime()), timestamp: new Date().toISOString() })
+})
+
+// Readiness checks the database with a timeout so probes cannot hang indefinitely.
+app.get('/api/health/ready', async (_req, res) => {
+  const readiness = await checkReadiness({
+    pingDatabase: () => getDatabase().command({ ping: 1 }),
+    timeoutMs: Number(process.env.HEALTH_CHECK_TIMEOUT_MS) || 1500,
+  })
+  res.setHeader('Cache-Control', 'no-store')
+  res.status(readiness.ready ? 200 : 503).json({ success: readiness.ready, service: 'NexusFlow API', ...readiness })
+})
+
+// Backward-compatible health endpoint; now uses the same bounded readiness check.
 app.get('/api/health', async (_req, res) => {
-  try { await getDatabase().command({ ping: 1 }); res.json({ success: true, service: 'NexusFlow API', status: 'healthy', database: 'connected', timestamp: new Date().toISOString() }) }
-  catch { res.status(503).json({ success: false, service: 'NexusFlow API', status: 'unavailable', database: 'disconnected' }) }
+  const readiness = await checkReadiness({
+    pingDatabase: () => getDatabase().command({ ping: 1 }),
+    timeoutMs: Number(process.env.HEALTH_CHECK_TIMEOUT_MS) || 1500,
+  })
+  res.status(readiness.ready ? 200 : 503).json({ success: readiness.ready, service: 'NexusFlow API', ...readiness })
 })
 app.use('/api/auth', authRateLimit, authRoutes)
 // Sensor ingestion remains available for device publishers; dashboard reads require a session.

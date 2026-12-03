@@ -452,3 +452,14 @@ This update adds bounded per-IP API rate limiting, a stricter independent auth-r
 ## Operational diagnostics update (03 Dec 2026)
 
 The Settings page now includes an authenticated API diagnostics panel backed by `GET /api/ops/metrics`. It shows request totals, average and p95 latency, slow requests, server errors, status classes, and route-level counters. The backend retains a bounded recent latency sample window (default 500) for p50/p95 calculations. See `TODAYS_WORK_03_DEC_2026.md` and `INTEGRATION_NOTE_03_DEC_2026.md` for implementation and verification steps.
+
+### Liveness and readiness probes (04 Dec 2026)
+
+NexusFlow exposes separate process-liveness and dependency-readiness checks:
+
+- `GET /api/health/live` confirms the API process is responding without requiring MongoDB.
+- `GET /api/health/ready` checks MongoDB and returns `200` when ready or `503` when the dependency is unavailable or the probe times out.
+- `GET /api/health` remains a backward-compatible alias for readiness.
+- Configure the probe timeout with `HEALTH_CHECK_TIMEOUT_MS` (default `1500` ms).
+
+The Settings page displays the most recent readiness state alongside API request diagnostics. Probe data is point-in-time and does not replace monitoring or retry logic.

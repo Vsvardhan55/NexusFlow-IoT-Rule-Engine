@@ -158,6 +158,7 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
   const [opsMetrics, setOpsMetrics] = useState(null)
+  const [healthStatus, setHealthStatus] = useState(null)
   const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '')
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -181,7 +182,17 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
       } else if (page === 'Alerts') {
         const result = await request('/api/alerts?limit=100'); setData(result.data || []); setStats({ count: result.count })
       } else if (page === 'Settings') {
-        const result = await request('/api/ops/metrics'); setOpsMetrics(result.data || null)
+        const [result, healthResponse] = await Promise.all([
+          request('/api/ops/metrics'),
+          apiFetch(`${apiBase}/api/health/ready`).catch(() => null),
+        ])
+        setOpsMetrics(result.data || null)
+        if (healthResponse) {
+          const health = await healthResponse.json().catch(() => ({}))
+          setHealthStatus(health)
+        } else {
+          setHealthStatus({ status: 'unknown', checks: { database: 'unavailable' } })
+        }
       }
     } catch (err) { setError(err.message || 'Unable to load this workspace page.') }
     finally { setLoading(false) }
@@ -211,6 +222,15 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
         <div className="settings-row"><div className="settings-icon"><ShieldCheck size={18}/></div><div><b>Session security</b><p>Authenticated API requests use the current workspace session.</p></div></div>
         <button className="danger-button" onClick={onSignOut}><LogOut size={15}/> Sign out</button>
       </div>
+      <section className="workspace-card-panel health-panel">
+        <div className="section-title"><div><h3>Service health</h3><p>Readiness probe checks whether the API can reach its database dependency.</p></div><span className={`health-status-pill ${healthStatus?.ready ? 'is-ready' : 'is-unready'}`}>{healthStatus?.status || 'CHECKING'}</span></div>
+        <div className="health-check-grid">
+          <div><small>API process</small><b><span className="health-indicator is-ready"/> Liveness endpoint available</b></div>
+          <div><small>MongoDB dependency</small><b><span className={`health-indicator ${healthStatus?.checks?.database === 'ok' ? 'is-ready' : 'is-unready'}`}/> {healthStatus?.checks?.database || 'Not checked'}</b></div>
+          <div><small>Last checked</small><b>{healthStatus?.checkedAt ? new Date(healthStatus.checkedAt).toLocaleString() : '—'}</b></div>
+        </div>
+        <p className="ops-note">Liveness and readiness are separate: a database outage marks the service not ready without implying that the Node.js process has stopped.</p>
+      </section>
       <section className="workspace-card-panel ops-panel">
         <div className="section-title"><div><h3>API operational diagnostics</h3><p>Process-local HTTP metrics from the authenticated backend diagnostics endpoint.</p></div><span className="ops-live-pill">LIVE SNAPSHOT</span></div>
         {opsMetrics ? <>
