@@ -1,9 +1,19 @@
 import { Router } from 'express'
 import { getDatabase } from '../config/database.js'
 import { getTelemetryPipelineStats, telemetrySubject } from '../services/telemetryPipeline.js'
+import { createTelemetryAdmission } from '../services/telemetryAdmission.js'
+import { markTelemetryRejected } from '../services/telemetryPipelineMetrics.js'
 import { buildTelemetryQuery } from '../services/telemetryQuery.js'
 
 const router = Router()
+const configuredMaxOutstanding = Number(process.env.TELEMETRY_MAX_OUTSTANDING) || 5000
+const telemetryAdmission = createTelemetryAdmission({
+  getOutstanding: () => {
+    const stats = getTelemetryPipelineStats()
+    return stats.queued + stats.inFlight
+  },
+  maxOutstanding: configuredMaxOutstanding,
+})
 function normalizeReading(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Each reading must be an object.')
   const deviceId = String(item.deviceId || '').trim()
@@ -24,9 +34,24 @@ router.post('/', async (req, res, next) => {
     let documents
     try { documents = payload.map(normalizeReading) }
     catch (error) { return res.status(400).json({ success: false, message: error.message }) }
-    const result = await getDatabase().collection('telemetry').insertMany(documents, { ordered: false })
-    documents.forEach((reading) => telemetrySubject.next(reading))
-    res.status(201).json({ success: true, insertedCount: result.insertedCount, message: 'Telemetry stored and queued for rule evaluation.' })
+    const reservation = telemetryAdmission.reserve(documents.length)
+    if (!reservation.accepted) {
+      markTelemetryRejected(documents.length)
+      res.setHeader('Retry-After', '1')
+      return res.status(503).json({
+        success: false,
+        code: 'TELEMETRY_CAPACITY_EXCEEDED',
+        message: 'Telemetry processing is busy. Retry this batch shortly.',
+        capacity: { maxOutstanding: reservation.maxOutstanding, outstanding: reservation.outstanding, available: reservation.available },
+      })
+    }
+    try {
+      const result = await getDatabase().collection('telemetry').insertMany(documents, { ordered: false })
+      documents.forEach((reading) => telemetrySubject.next(reading))
+      res.status(201).json({ success: true, insertedCount: result.insertedCount, queuedCount: documents.length, message: 'Telemetry stored and queued for rule evaluation.' })
+    } finally {
+      telemetryAdmission.release(documents.length)
+    }
   } catch (error) { next(error) }
 })
 
@@ -69,7 +94,8 @@ router.get('/latest', async (req, res, next) => {
 })
 
 router.get('/pipeline', (_req, res) => {
-  res.json({ success: true, data: getTelemetryPipelineStats() })
+  res.setHeader('Cache-Control', 'no-store')
+  res.json({ success: true, data: { ...getTelemetryPipelineStats(), capacity: telemetryAdmission.snapshot() } })
 })
 
 router.get('/stats', async (_req, res, next) => {

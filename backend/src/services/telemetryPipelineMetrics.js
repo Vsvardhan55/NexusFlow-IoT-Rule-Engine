@@ -2,10 +2,15 @@ const metrics = {
   received: 0,
   processed: 0,
   failed: 0,
+  rejected: 0,
   queued: 0,
   inFlight: 0,
   lastProcessedAt: null,
   lastError: null,
+}
+
+export function markTelemetryRejected(count = 1) {
+  metrics.rejected += Math.max(0, Number(count) || 0)
 }
 
 export function markTelemetryQueued() {

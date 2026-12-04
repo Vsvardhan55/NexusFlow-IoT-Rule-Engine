@@ -463,3 +463,8 @@ NexusFlow exposes separate process-liveness and dependency-readiness checks:
 - Configure the probe timeout with `HEALTH_CHECK_TIMEOUT_MS` (default `1500` ms).
 
 The Settings page displays the most recent readiness state alongside API request diagnostics. Probe data is point-in-time and does not replace monitoring or retry logic.
+
+
+### Bounded telemetry ingestion and backpressure (05 Dec 2026)
+
+NexusFlow now applies process-local admission control before persisting telemetry. `TELEMETRY_MAX_OUTSTANDING` (default `5000`) bounds queued, in-flight, and reserved readings. If a submitted batch exceeds the remaining budget, the API responds with HTTP `503`, `Retry-After: 1`, and `TELEMETRY_CAPACITY_EXCEEDED`; clients should retry with exponential backoff. The pipeline diagnostics endpoint reports available capacity and rejected readings, which are surfaced in the telemetry dashboard. This is a single-process safeguard, not a durable or distributed queue.

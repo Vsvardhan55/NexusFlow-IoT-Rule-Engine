@@ -23,6 +23,7 @@ npm run dev
 | POST | `/api/telemetry` | Store one reading or a batch (max 1000) |
 | GET | `/api/telemetry/latest?limit=20&deviceId=turbine-01` | Latest readings |
 | GET | `/api/telemetry/stats` | Total readings and distinct devices |
+| GET | `/api/telemetry/pipeline` | Pipeline counters and admission capacity |
 | GET | `/api/rules` | List rules |
 | POST | `/api/rules` | Create a rule |
 | PATCH | `/api/rules/:id` | Update a rule |
@@ -139,3 +140,12 @@ The authenticated `GET /api/ops/metrics` response now includes `maxDurationMs`, 
 - `GET /api/health` remains available as a backward-compatible alias for the readiness check.
 - `HEALTH_CHECK_TIMEOUT_MS` controls the MongoDB readiness timeout (default `1500` ms).
 - Probe responses do not expose database connection strings or raw driver errors. Readiness is a point-in-time check, not a guarantee that later requests will succeed.
+
+
+### Telemetry admission control (05 Dec 2026)
+
+- Telemetry ingestion reserves capacity before writing a batch to MongoDB, so concurrent requests cannot exceed the configured outstanding-work budget while database writes are in progress.
+- `TELEMETRY_MAX_OUTSTANDING` sets the process-local limit across queued, in-flight, and temporarily reserved readings (default `5000`).
+- When a batch would exceed capacity, ingestion returns HTTP `503`, code `TELEMETRY_CAPACITY_EXCEEDED`, and `Retry-After: 1`; the caller should retry the same batch with backoff. Rejected readings are counted separately and are not stored by that request.
+- `GET /api/telemetry/pipeline` includes current capacity, available slots, and cumulative rejected-reading count. The dashboard shows rejection and available-capacity indicators.
+- Capacity is per backend process and is not a durable queue. For multi-instance deployments, use a shared broker/queue and distributed admission control.

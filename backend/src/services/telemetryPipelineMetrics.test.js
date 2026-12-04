@@ -31,3 +31,10 @@ test('pipeline metrics record failures without leaving work in flight', () => {
   assert.equal(stats.failed, 1)
   assert.equal(stats.lastError, 'database unavailable')
 })
+
+test('pipeline metrics count overload-rejected readings separately', async () => {
+  const { markTelemetryRejected } = await import('./telemetryPipelineMetrics.js')
+  const before = getTelemetryPipelineStats().rejected
+  markTelemetryRejected(3)
+  assert.equal(getTelemetryPipelineStats().rejected, before + 3)
+})
