@@ -3,6 +3,9 @@ const metrics = {
   processed: 0,
   failed: 0,
   rejected: 0,
+  retried: 0,
+  failuresPersisted: 0,
+  failurePersistenceErrors: 0,
   queued: 0,
   inFlight: 0,
   lastProcessedAt: null,
@@ -12,6 +15,10 @@ const metrics = {
 export function markTelemetryRejected(count = 1) {
   metrics.rejected += Math.max(0, Number(count) || 0)
 }
+
+export function markTelemetryRetried() { metrics.retried += 1 }
+export function markTelemetryFailurePersisted() { metrics.failuresPersisted += 1 }
+export function markTelemetryFailurePersistenceError() { metrics.failurePersistenceErrors += 1 }
 
 export function markTelemetryQueued() {
   metrics.received += 1

@@ -17,6 +17,8 @@ export async function connectDatabase() {
     database.collection('alerts').createIndex({ triggeredAt: -1 }),
     database.collection('workflows').createIndex({ active: 1, updatedAt: -1 }),
     database.collection('workflowExecutions').createIndex({ workflowId: 1, startedAt: -1 }),
+    database.collection('telemetryFailures').createIndex({ failedAt: -1 }),
+    database.collection('telemetryFailures').createIndex({ status: 1, failedAt: -1 }),
   ])
   console.log(`MongoDB connected: ${dbName}`)
   return database

@@ -56,6 +56,17 @@ router.post('/', async (req, res, next) => {
 })
 
 
+router.get('/failures', async (req, res, next) => {
+  try {
+    const parsedLimit = Number.parseInt(req.query.limit, 10)
+    const limit = Number.isInteger(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 25
+    const failures = await getDatabase().collection('telemetryFailures')
+      .find({}).sort({ failedAt: -1 }).limit(limit).toArray()
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ success: true, count: failures.length, data: failures })
+  } catch (error) { next(error) }
+})
+
 router.get('/devices', async (_req, res, next) => {
   try {
     const devices = await getDatabase().collection('telemetry').aggregate([

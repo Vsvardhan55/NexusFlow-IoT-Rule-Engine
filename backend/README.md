@@ -149,3 +149,22 @@ The authenticated `GET /api/ops/metrics` response now includes `maxDurationMs`, 
 - When a batch would exceed capacity, ingestion returns HTTP `503`, code `TELEMETRY_CAPACITY_EXCEEDED`, and `Retry-After: 1`; the caller should retry the same batch with backoff. Rejected readings are counted separately and are not stored by that request.
 - `GET /api/telemetry/pipeline` includes current capacity, available slots, and cumulative rejected-reading count. The dashboard shows rejection and available-capacity indicators.
 - Capacity is per backend process and is not a durable queue. For multi-instance deployments, use a shared broker/queue and distributed admission control.
+
+## Telemetry processing retries (6 December 2026)
+
+Transient errors during DB-backed telemetry evaluation are retried before a reading
+is counted as failed. Configure `TELEMETRY_PROCESSING_RETRIES` (default `2`, range
+`0`-`5`) and `TELEMETRY_RETRY_DELAY_MS` (default `250`, range `0`-`10000`).
+The delay grows linearly by retry attempt. Retry attempts are exposed in the
+pipeline metrics as `retried`; exhausted readings increment `failed` and retain
+the existing bounded `lastError` diagnostic.
+
+Retries re-run the processing function. Workflow actions and alert persistence
+should therefore be made idempotent before enabling retries for side effects that
+cannot safely run more than once. These retries are process-local and do not
+provide durable replay after a process crash.
+
+
+## Persistent telemetry failure diagnostics
+
+Terminal telemetry processing failures are written to the MongoDB `telemetryFailures` collection after configured retries are exhausted. Authenticated dashboard clients can inspect recent records with `GET /api/telemetry/failures?limit=10` (limit 1–100). Failure records are diagnostic history only; they are not automatically replayed. If MongoDB is unavailable, persistence can fail and is logged/counted in process-local pipeline metrics.

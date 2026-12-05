@@ -159,6 +159,7 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
   const [refreshKey, setRefreshKey] = useState(0)
   const [opsMetrics, setOpsMetrics] = useState(null)
   const [healthStatus, setHealthStatus] = useState(null)
+  const [telemetryFailures, setTelemetryFailures] = useState([])
   const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '')
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -193,6 +194,8 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
         } else {
           setHealthStatus({ status: 'unknown', checks: { database: 'unavailable' } })
         }
+        const failures = await request('/api/telemetry/failures?limit=10')
+        setTelemetryFailures(failures.data || [])
       }
     } catch (err) { setError(err.message || 'Unable to load this workspace page.') }
     finally { setLoading(false) }
@@ -230,6 +233,10 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
           <div><small>Last checked</small><b>{healthStatus?.checkedAt ? new Date(healthStatus.checkedAt).toLocaleString() : '—'}</b></div>
         </div>
         <p className="ops-note">Liveness and readiness are separate: a database outage marks the service not ready without implying that the Node.js process has stopped.</p>
+      </section>
+      <section className="workspace-card-panel ops-panel">
+        <div className="section-title"><div><h3>Recent telemetry failures</h3><p>Persisted terminal processing failures, retained for investigation after the request completes.</p></div><span className="ops-live-pill">LATEST 10</span></div>
+        {telemetryFailures.length ? <div className="table-scroll"><table className="workspace-table ops-table"><thead><tr><th>Device</th><th>Metric</th><th>Attempts</th><th>Failed at</th><th>Diagnostic</th></tr></thead><tbody>{telemetryFailures.map((failure) => <tr key={failure._id}><td>{failure.deviceId}</td><td>{failure.metric}</td><td>{failure.attempts}</td><td>{date(failure.failedAt)}</td><td title={failure.error?.message}>{failure.error?.message || 'Unknown error'}</td></tr>)}</tbody></table></div> : <div className="workspace-empty">No persisted telemetry failures found.</div>}
       </section>
       <section className="workspace-card-panel ops-panel">
         <div className="section-title"><div><h3>API operational diagnostics</h3><p>Process-local HTTP metrics from the authenticated backend diagnostics endpoint.</p></div><span className="ops-live-pill">LIVE SNAPSHOT</span></div>
@@ -642,7 +649,7 @@ function App() {
             <div className="metric-card"><div className="metric-top"><span>Incoming events</span><span className="metric-icon blue"><Activity size={16} /></span></div><div className="metric-value">{incomingEvents.toLocaleString()}</div><p>Stored telemetry readings</p></div>
             <div className="metric-card"><div className="metric-top"><span>Moving average</span><span className="metric-icon purple"><Gauge size={16} /></span></div><div className="metric-value">{latestAverage ? latestAverage.value.toFixed(2) : '—'} <small>{latestAverage?.unit || 'units'}</small></div><p>{latestAverage ? `${latestAverage.sampleCount} sample${latestAverage.sampleCount === 1 ? '' : 's'} in current window` : 'Waiting for telemetry stream'}</p></div>
             <div className="metric-card"><div className="metric-top"><span>Socket connection</span><span className="metric-icon green"><Cloud size={16} /></span></div><div className="metric-value">{socketStatus === 'connected' ? 'Online' : socketStatus === 'connecting' ? '…' : 'Offline'}</div><p>Backend real-time channel</p></div>
-            <div className="metric-card"><div className="metric-top"><span>Pipeline backlog</span><span className="metric-icon orange"><Server size={16} /></span></div><div className="metric-value">{pipelineStats.queued.toLocaleString()}</div><p>{pipelineStats.inFlight} processing · {pipelineStats.failed} failed · {pipelineStats.rejected || 0} rejected</p><p>{pipelineStats.capacity?.available ?? '—'} / {pipelineStats.capacity?.maxOutstanding ?? '—'} queue slots available</p></div>
+            <div className="metric-card"><div className="metric-top"><span>Pipeline backlog</span><span className="metric-icon orange"><Server size={16} /></span></div><div className="metric-value">{pipelineStats.queued.toLocaleString()}</div><p>{pipelineStats.inFlight} processing · {pipelineStats.retried || 0} retries · {pipelineStats.failed} failed · {pipelineStats.rejected || 0} rejected</p><p>{pipelineStats.capacity?.available ?? '—'} / {pipelineStats.capacity?.maxOutstanding ?? '—'} queue slots available</p></div>
             <div className="metric-card"><div className="metric-top"><span>Recent alerts</span><span className="metric-icon orange"><Bell size={16} /></span></div><div className="metric-value">{recentAlerts.toLocaleString()}</div><p>Alerts returned by the API + live events</p></div>
           </div>
           <div className="chart-card"><div className="chart-header"><div><b>Live sensor telemetry</b><p>Raw sensor readings compared with the RxJS rolling average</p></div><div className="chart-controls"><label className="device-filter-label" htmlFor="telemetry-device-filter">Device</label><select id="telemetry-device-filter" className="device-filter" value={selectedDeviceFilter} onChange={(event) => setSelectedDeviceFilter(event.target.value)}><option value="">All devices</option>{telemetryDevices.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.deviceId}</option>)}</select><div className="chart-legend"><span><i /> {visibleLatestAverage?.metric || 'Sensor metric'} · average + raw</span><b>{visibleLatestAverage ? visibleLatestAverage.value.toFixed(2) : '—'} <small>{visibleLatestAverage?.unit || 'units'}</small></b></div></div></div><div className="chart-wrap"><Suspense fallback={<div className="execution-empty"><Activity size={22}/><b>Loading telemetry chart…</b></div>}><TelemetryChart data={visibleAverageHistory} /></Suspense></div></div>

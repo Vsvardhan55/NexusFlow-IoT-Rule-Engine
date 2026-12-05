@@ -1,14 +1,19 @@
-import { Subject, bufferTime, catchError, defer, EMPTY, filter, from, map, mergeMap, tap } from 'rxjs'
+import { Subject, bufferTime, catchError, defer, EMPTY, filter, from, map, mergeMap, retry, tap, timer } from 'rxjs'
 import { createMovingAverageStream } from './movingAverage.js'
 import { getDatabase } from '../config/database.js'
 import { matchesRule } from './ruleEngine.js'
 import { executeActiveWorkflows } from './workflowExecution.js'
+import { getTelemetryRetryConfig } from './telemetryRetry.js'
+import { persistTelemetryFailure } from './telemetryFailureStore.js'
 import {
   getTelemetryPipelineStats,
   markTelemetryFailed,
   markTelemetryProcessed,
   markTelemetryQueued,
   markTelemetryStarted,
+  markTelemetryRetried,
+  markTelemetryFailurePersisted,
+  markTelemetryFailurePersistenceError,
 } from './telemetryPipelineMetrics.js'
 
 export const telemetrySubject = new Subject()
@@ -37,18 +42,33 @@ async function processTelemetryReading(reading, io) {
 
 export function startTelemetryPipeline(io) {
   const concurrency = Math.min(Math.max(Number(process.env.TELEMETRY_PROCESSING_CONCURRENCY) || 8, 1), 32)
+  const retryConfig = getTelemetryRetryConfig()
   const subscription = telemetrySubject.pipe(
     tap(() => markTelemetryQueued()),
     // Bound concurrent DB-backed rule/workflow processing to avoid an unbounded
     // number of async Subject callbacks during telemetry bursts.
     mergeMap((reading) => defer(() => {
       markTelemetryStarted()
-      return from(processTelemetryReading(reading, io)).pipe(
+      return defer(() => from(processTelemetryReading(reading, io))).pipe(
+        retry({
+          count: retryConfig.retries,
+          delay: (_error, retryCount) => {
+            markTelemetryRetried()
+            return timer(retryConfig.delayMs * retryCount)
+          },
+        }),
         tap(() => markTelemetryProcessed()),
         catchError((error) => {
           markTelemetryFailed(error)
           console.error('Telemetry rule evaluation failed:', error.message)
-          return EMPTY
+          return defer(() => from(persistTelemetryFailure(reading, error, retryConfig.retries + 1))).pipe(
+            tap(() => markTelemetryFailurePersisted()),
+            catchError((persistenceError) => {
+              markTelemetryFailurePersistenceError()
+              console.error('Unable to persist telemetry failure:', persistenceError.message)
+              return EMPTY
+            }),
+          )
         }),
       )
     }), concurrency),
