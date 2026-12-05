@@ -1,5 +1,5 @@
 
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   ReactFlow,
   Background,
@@ -76,6 +76,44 @@ const initialEdges = [
 function WorkflowEditor() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
+const [selectedNodeId, setSelectedNodeId] = useState(null)
+const [isLoaded, setIsLoaded] = useState(false)
+
+useEffect(() => {
+  const savedWorkflow = localStorage.getItem('nexusflow-workflow')
+
+  if (savedWorkflow) {
+    try {
+      const workflow = JSON.parse(savedWorkflow)
+
+      if (Array.isArray(workflow.nodes) && Array.isArray(workflow.edges)) {
+        setNodes(workflow.nodes)
+        setEdges(workflow.edges)
+      }
+    } catch (error) {
+      console.error('Unable to load saved workflow:', error)
+    }
+  }
+
+  setIsLoaded(true)
+}, [setNodes, setEdges])
+useEffect(() => {
+  if (!isLoaded) return
+
+  const workflow = {
+    nodes,
+    edges,
+  }
+
+  localStorage.setItem(
+    'nexusflow-workflow',
+    JSON.stringify(workflow)
+  )
+}, [nodes, edges, isLoaded])
+
+const selectedNode = nodes.find(
+  (node) => node.id === selectedNodeId
+)
 
   const onConnect = useCallback(
     (connection) => {
@@ -129,6 +167,24 @@ function WorkflowEditor() {
     ])
   }
 
+ const handleNodeClick = useCallback((event, node) => {
+  setSelectedNodeId(node.id)
+}, [])
+const updateNodeData = (field, value) => {
+  setNodes((currentNodes) =>
+    currentNodes.map((node) =>
+      node.id === selectedNodeId
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              [field]: value,
+            },
+          }
+        : node
+    )
+  )
+}
   return (
     <section className="workflow-editor">
       <div className="workflow-toolbar">
@@ -138,10 +194,34 @@ function WorkflowEditor() {
         </div>
 
         <div className="workflow-actions">
-          <button onClick={() => addNode('sensor')}>+ Sensor</button>
-          <button onClick={() => addNode('filter')}>+ Filter</button>
-          <button onClick={() => addNode('alert')}>+ Alert</button>
-        </div>
+  <button onClick={() => addNode('sensor')}>+ Sensor</button>
+  <button onClick={() => addNode('filter')}>+ Filter</button>
+  <button onClick={() => addNode('alert')}>+ Alert</button>
+
+  <button
+    onClick={() => {
+      localStorage.setItem(
+        'nexusflow-workflow',
+        JSON.stringify({ nodes, edges })
+      )
+      alert('Workflow saved successfully!')
+    }}
+  >
+    Save Workflow
+  </button>
+
+  <button
+    onClick={() => {
+      if (window.confirm('Reset workflow to its original state?')) {
+        setNodes(initialNodes)
+        setEdges(initialEdges)
+        setSelectedNodeId(null)
+      }
+    }}
+  >
+    Reset
+  </button>
+</div>
       </div>
 
       <div className="workflow-canvas">
@@ -152,6 +232,7 @@ function WorkflowEditor() {
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          onNodeClick={handleNodeClick}
           defaultEdgeOptions={{
             type: 'smoothstep',
             animated: true,
@@ -180,6 +261,72 @@ function WorkflowEditor() {
             maskColor="rgba(10, 17, 30, 0.75)"
           />
         </ReactFlow>
+        {selectedNode && (
+  <aside className="node-config-panel">
+    <h3>Node Configuration</h3>
+    <p>Selected: {selectedNode.type}</p>
+
+    {selectedNode.type === 'sensor' && (
+      <>
+        <label>Device ID</label>
+       <input
+  value={selectedNode.data.deviceId || ''}
+  onChange={(e) => updateNodeData('deviceId', e.target.value)}
+/>
+
+        <label>Metric</label>
+       <select
+  value={selectedNode.data.metric || 'Temperature'}
+  onChange={(e) => updateNodeData('metric', e.target.value)}
+>
+  <option>Temperature</option>
+  <option>Humidity</option>
+  <option>Pressure</option>
+  <option>Voltage</option>
+</select>
+      </>
+    )}
+
+    {selectedNode.type === 'filter' && (
+      <>
+        <label>Window Size</label>
+       <input
+  type="number"
+  min="1"
+  value={selectedNode.data.windowSize ?? 10}
+  onChange={(e) =>
+    updateNodeData('windowSize', Math.max(1, Number(e.target.value)))
+  }
+/>
+      </>
+    )}
+
+    {selectedNode.type === 'alert' && (
+      <>
+        <label>Condition</label>
+       <select
+  value={selectedNode.data.condition || 'Greater than'}
+  onChange={(e) => updateNodeData('condition', e.target.value)}
+>
+  <option>Greater than</option>
+  <option>Less than</option>
+  <option>Equal to</option>
+</select>
+
+        <label>Threshold</label>
+       <input
+  type="number"
+  value={selectedNode.data.threshold ?? 50}
+  onChange={(e) => updateNodeData('threshold', Number(e.target.value))}
+/>
+      </>
+    )}
+
+    <button onClick={() => setSelectedNodeId(null)}>
+      Close Settings
+    </button>
+  </aside>
+)}
       </div>
     </section>
   )

@@ -30,6 +30,7 @@ import {
 
 import './App.css'
 import WorkflowEditor from './components/WorkflowEditor'
+import DevicesPage from './components/DevicesPage'
 
 const telemetryData = [
   { time: '09:00', value: 32 },
@@ -296,23 +297,27 @@ function App() {
               <span><span className="status-dot"></span> Dashboard interface · Sample data</span>
             </footer>
           </div>
-               ) : activePage === 'Workflow Builder' ? (
-          <div className="dashboard-content">
-            <WorkflowEditor />
-          </div>
-                ) : activePage === 'Workflow Builder' ? (
+         
+        ) : activePage === 'Devices' ? (
+          <DevicesPage />
+        ) : activePage === 'Workflow Builder' ? (
           <div className="dashboard-content">
             <WorkflowEditor />
           </div>
         ) : (
           <section className="placeholder-page">
-            <div className="placeholder-icon"><Zap size={30} /></div>
+            <div className="placeholder-icon">
+              <Zap size={30} />
+            </div>
             <h2>{activePage}</h2>
             <p>This section is part of the NexusFlow development plan.</p>
             <span>We'll build this module in a later step.</span>
-            <button onClick={() => setActivePage('Overview')}>Back to Overview</button>
+            <button onClick={() => setActivePage('Overview')}>
+              Back to Overview
+            </button>
           </section>
         )}
+
       </main>
     </div>
   )

@@ -1090,3 +1090,56 @@ tbody tr:last-child td {
     align-items: flex-start;
   }
 }
+
+.node-config-panel {
+  background: #111e30;
+  border: 1px solid #33465e;
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 350px;
+  width: 100%;
+}
+
+.config-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.config-header h3 {
+  color: #e2e8f0;
+  font-size: 17px;
+}
+
+.config-header button {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.node-config-panel p,
+.node-config-panel label {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.node-config-panel input,
+.node-config-panel select {
+  width: 100%;
+  padding: 10px;
+  color: #e2e8f0;
+  background: #0b1422;
+  border: 1px solid #33465e;
+  border-radius: 7px;
+  outline: none;
+}
+
+.node-config-panel input:focus,
+.node-config-panel select:focus {
+  border-color: #22d3ee;
+}
