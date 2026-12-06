@@ -31,6 +31,7 @@ import {
 import './App.css'
 import WorkflowEditor from './components/WorkflowEditor'
 import DevicesPage from './components/DevicesPage'
+import AnalyticsPage from './components/AnalyticsPage'
 
 const telemetryData = [
   { time: '09:00', value: 32 },
@@ -298,8 +299,10 @@ function App() {
             </footer>
           </div>
          
-        ) : activePage === 'Devices' ? (
+         ) : activePage === 'Devices' ? (
           <DevicesPage />
+        ) : activePage === 'Analytics' ? (
+          <AnalyticsPage />
         ) : activePage === 'Workflow Builder' ? (
           <div className="dashboard-content">
             <WorkflowEditor />

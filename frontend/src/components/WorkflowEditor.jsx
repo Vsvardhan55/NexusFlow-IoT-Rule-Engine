@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState } from 'react'
+import axios from 'axios'
 import {
   ReactFlow,
   Background,
@@ -79,6 +80,97 @@ function WorkflowEditor() {
 const [selectedNodeId, setSelectedNodeId] = useState(null)
 const [isLoaded, setIsLoaded] = useState(false)
 
+const [isSaving, setIsSaving] = useState(false)
+const [saveMessage, setSaveMessage] = useState('')
+
+const saveWorkflowToBackend = async () => {
+  try {
+    setIsSaving(true)
+    setSaveMessage('')
+    if (!Array.isArray(nodes) || !Array.isArray(edges)) {
+  setSaveMessage('Invalid workflow: nodes and edges must be arrays.')
+  setIsSaving(false)
+  return
+}
+
+const nodeIds = new Set(nodes.map((node) => node.id))
+
+const invalidNode = nodes.some(
+  (node) =>
+    !node.id ||
+    !node.type ||
+    !node.position ||
+    !Number.isFinite(node.position.x) ||
+    !Number.isFinite(node.position.y)
+)
+
+if (invalidNode) {
+  setSaveMessage('Invalid workflow: check node IDs, types and positions.')
+  setIsSaving(false)
+  return
+}
+
+const invalidEdge = edges.some(
+  (edge) =>
+    !edge.source ||
+    !edge.target ||
+    !nodeIds.has(edge.source) ||
+    !nodeIds.has(edge.target)
+)
+
+if (invalidEdge) {
+  setSaveMessage('Invalid workflow: check node connections.')
+  setIsSaving(false)
+  return
+}
+
+    const workflow = {
+      workflowId: 'nexusflow-main',
+      name: 'Temperature Monitoring Workflow',
+      nodes,
+      edges,
+    }
+
+    const response = await axios.post(
+      'http://localhost:5000/api/workflows',
+      workflow
+    )
+
+    setSaveMessage(response.data.message)
+  } catch (error) {
+    console.error('Workflow save failed:', error)
+
+    setSaveMessage(
+      error.response?.data?.message || 'Unable to save workflow.'
+    )
+  } finally {
+    setIsSaving(false)
+  }
+}
+
+const loadWorkflowFromBackend = async () => {
+  try {
+    setSaveMessage('Loading workflow...')
+
+    const response = await axios.get(
+      'http://localhost:5000/api/workflows/nexusflow-main'
+    )
+
+    const workflow = response.data.data
+
+    setNodes(workflow.nodes)
+    setEdges(workflow.edges)
+    setSelectedNodeId(null)
+
+    setSaveMessage('Workflow loaded successfully!')
+  } catch (error) {
+    console.error('Workflow loading failed:', error)
+
+    setSaveMessage(
+      error.response?.data?.message || 'Unable to load workflow.'
+    )
+  }
+}
 useEffect(() => {
   const savedWorkflow = localStorage.getItem('nexusflow-workflow')
 
@@ -198,17 +290,12 @@ const updateNodeData = (field, value) => {
   <button onClick={() => addNode('filter')}>+ Filter</button>
   <button onClick={() => addNode('alert')}>+ Alert</button>
 
-  <button
-    onClick={() => {
-      localStorage.setItem(
-        'nexusflow-workflow',
-        JSON.stringify({ nodes, edges })
-      )
-      alert('Workflow saved successfully!')
-    }}
-  >
-    Save Workflow
-  </button>
+  <button onClick={saveWorkflowToBackend} disabled={isSaving}>
+  {isSaving ? 'Saving...' : 'Save Workflow'}
+   </button>
+   <button onClick={loadWorkflowFromBackend}>
+  Load Workflow
+</button>
 
   <button
     onClick={() => {
@@ -222,6 +309,9 @@ const updateNodeData = (field, value) => {
     Reset
   </button>
 </div>
+  {saveMessage && (
+  <p className="workflow-save-message">{saveMessage}</p>
+)}
       </div>
 
       <div className="workflow-canvas">

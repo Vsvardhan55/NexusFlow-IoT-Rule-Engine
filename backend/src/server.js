@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { Server } from 'socket.io'
 import { connectDatabase, closeDatabase } from './config/database.js'
 import telemetryRoutes from './routes/telemetry.routes.js'
+import workflowRoutes from './routes/workflow.routes.js'
 import { startTelemetryPipeline } from './services/telemetryPipeline.js'
 
 const app = express()
@@ -23,6 +24,7 @@ app.get('/api/health', (_req, res) => {
 })
 
 app.use('/api/telemetry', telemetryRoutes)
+app.use('/api/workflows', workflowRoutes)
 
 app.use((error, _req, res, _next) => {
   console.error(error)

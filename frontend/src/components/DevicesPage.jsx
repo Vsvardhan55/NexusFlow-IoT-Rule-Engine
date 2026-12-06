@@ -96,7 +96,8 @@ function DevicesPage() {
 
                     <td>
                       <strong className="reading-value">
-                        {device.value} {device.unit}
+                        {device.value}{' '}
+   {device.unit?.replaceAll('�', '°')}
                       </strong>
                     </td>
 
