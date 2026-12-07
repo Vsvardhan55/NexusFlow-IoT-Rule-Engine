@@ -1,4 +1,6 @@
 import { Router } from 'express'
+import { ObjectId } from 'mongodb'
+import { buildTelemetryFailureResolutionUpdate } from '../services/telemetryFailureResolution.js'
 import { getDatabase } from '../config/database.js'
 import { getTelemetryPipelineStats, telemetrySubject } from '../services/telemetryPipeline.js'
 import { createTelemetryAdmission } from '../services/telemetryAdmission.js'
@@ -64,6 +66,26 @@ router.get('/failures', async (req, res, next) => {
       .find({}).sort({ failedAt: -1 }).limit(limit).toArray()
     res.setHeader('Cache-Control', 'no-store')
     res.json({ success: true, count: failures.length, data: failures })
+  } catch (error) { next(error) }
+})
+
+router.patch('/failures/:id/status', async (req, res, next) => {
+  try {
+    const { id } = req.params
+    if (!ObjectId.isValid(id)) return res.status(400).json({ success: false, message: 'Invalid failure record ID.' })
+    let update
+    try {
+      update = buildTelemetryFailureResolutionUpdate(req.body?.status, req.body?.note)
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message })
+    }
+    const result = await getDatabase().collection('telemetryFailures').findOneAndUpdate(
+      { _id: new ObjectId(id) }, update, { returnDocument: 'after' },
+    )
+    const record = result?.value ?? result
+    if (!record) return res.status(404).json({ success: false, message: 'Telemetry failure record not found.' })
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ success: true, data: record })
   } catch (error) { next(error) }
 })
 

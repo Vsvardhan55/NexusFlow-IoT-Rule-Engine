@@ -168,3 +168,11 @@ provide durable replay after a process crash.
 ## Persistent telemetry failure diagnostics
 
 Terminal telemetry processing failures are written to the MongoDB `telemetryFailures` collection after configured retries are exhausted. Authenticated dashboard clients can inspect recent records with `GET /api/telemetry/failures?limit=10` (limit 1–100). Failure records are diagnostic history only; they are not automatically replayed. If MongoDB is unavailable, persistence can fail and is logged/counted in process-local pipeline metrics.
+
+
+### Telemetry failure resolution
+
+- `GET /api/telemetry/failures?limit=25` lists recent persisted terminal failures (authenticated).
+- `PATCH /api/telemetry/failures/:id/status` updates a record using `{ "status": "resolved", "note": "..." }` or reopens it with `{ "status": "unresolved" }`.
+- Resolution notes are trimmed and limited to 500 characters. Invalid IDs/statuses return HTTP 400; missing records return HTTP 404.
+- This workflow records investigation outcomes; it does not replay telemetry or rerun workflows.

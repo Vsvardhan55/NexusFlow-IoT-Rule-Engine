@@ -205,6 +205,25 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
     return () => window.clearTimeout(timer)
   }, [load, refreshKey])
 
+  const updateFailureStatus = async (failure) => {
+    const nextStatus = failure.status === 'resolved' ? 'unresolved' : 'resolved'
+    const note = nextStatus === 'resolved'
+      ? (window.prompt('Add a short resolution note (optional):', failure.resolutionNote || '') ?? null)
+      : ''
+    if (note === null) return
+    try {
+      const response = await apiFetch(`${apiBase}/api/telemetry/failures/${failure._id}/status`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus, note }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok || !result.success) throw new Error(result.message || `Request failed (${response.status})`)
+      setTelemetryFailures((items) => items.map((item) => item._id === failure._id ? result.data : item))
+    } catch (err) {
+      setError(err.message || 'Unable to update failure status.')
+    }
+  }
+
   const titleText = {
     Overview: ['WORKSPACE SUMMARY', 'Overview', 'A live view of your IoT devices, telemetry and workflow activity.'],
     Devices: ['DEVICE MANAGEMENT', 'Devices', 'Discover devices that have sent telemetry to your NexusFlow workspace.'],
@@ -236,7 +255,7 @@ function WorkspacePage({ page, user, onNavigate, onSignOut }) {
       </section>
       <section className="workspace-card-panel ops-panel">
         <div className="section-title"><div><h3>Recent telemetry failures</h3><p>Persisted terminal processing failures, retained for investigation after the request completes.</p></div><span className="ops-live-pill">LATEST 10</span></div>
-        {telemetryFailures.length ? <div className="table-scroll"><table className="workspace-table ops-table"><thead><tr><th>Device</th><th>Metric</th><th>Attempts</th><th>Failed at</th><th>Diagnostic</th></tr></thead><tbody>{telemetryFailures.map((failure) => <tr key={failure._id}><td>{failure.deviceId}</td><td>{failure.metric}</td><td>{failure.attempts}</td><td>{date(failure.failedAt)}</td><td title={failure.error?.message}>{failure.error?.message || 'Unknown error'}</td></tr>)}</tbody></table></div> : <div className="workspace-empty">No persisted telemetry failures found.</div>}
+        {telemetryFailures.length ? <div className="table-scroll"><table className="workspace-table ops-table"><thead><tr><th>Device</th><th>Metric</th><th>Attempts</th><th>Failed at</th><th>Diagnostic</th><th>Status</th><th>Action</th></tr></thead><tbody>{telemetryFailures.map((failure) => <tr key={failure._id}><td>{failure.deviceId}</td><td>{failure.metric}</td><td>{failure.attempts}</td><td>{date(failure.failedAt)}</td><td title={failure.error?.message}>{failure.error?.message || 'Unknown error'}{failure.resolutionNote ? <small className="failure-resolution-note">Note: {failure.resolutionNote}</small> : null}</td><td><span className={`health-status-pill ${failure.status === 'resolved' ? 'is-ready' : 'is-unready'}`}>{failure.status || 'unresolved'}</span></td><td><button className="secondary-button failure-action" onClick={() => updateFailureStatus(failure)}>{failure.status === 'resolved' ? 'Reopen' : 'Mark resolved'}</button></td></tr>)}</tbody></table></div> : <div className="workspace-empty">No persisted telemetry failures found.</div>}
       </section>
       <section className="workspace-card-panel ops-panel">
         <div className="section-title"><div><h3>API operational diagnostics</h3><p>Process-local HTTP metrics from the authenticated backend diagnostics endpoint.</p></div><span className="ops-live-pill">LIVE SNAPSHOT</span></div>

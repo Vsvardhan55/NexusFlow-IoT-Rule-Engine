@@ -151,3 +151,6 @@
 .health-indicator.is-ready{background:#25a56f;box-shadow:0 0 0 3px #e4f7ee}
 .health-indicator.is-unready{background:#d85c57;box-shadow:0 0 0 3px #ffebe9}
 @media(max-width:760px){.health-check-grid{grid-template-columns:1fr}}
+
+.failure-resolution-note { display: block; margin-top: 5px; opacity: .72; white-space: normal; }
+.failure-action { white-space: nowrap; padding: 7px 10px; font-size: 12px; }

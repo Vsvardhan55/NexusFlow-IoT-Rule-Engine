@@ -247,37 +247,50 @@ The project will be developed through the following phases:
 
 ---
 
-## 👥 Team Collaboration
+## 👥 Team Collaboration — Infotact Group No. 30
 
-This project is maintained using Git and GitHub for collaborative development.
+NexusFlow is being developed by **Team Group No. 30** under the **Web Development** domain in the Infotact Team Workspace. The registered team consists of five members:
+
+| No. | Team Member | Domain | Git Branch |
+|---:|---|---|---|
+| 1 | Satyendra Prajapati | Web Development | `satyendra-prajapati` |
+| 2 | Sethu Vardhan Valluri | Web Development | `sethu-vardhan` |
+| 3 | Santhiya M | Web Development | `santhiya-m` |
+| 4 | Mushtipally Shravya Shruthi | Web Development | `shravya-shruthi` |
+| 5 | Paavana S | Web Development | `paavana-s` |
+
+**Team group:** Group No. 30  
+**Team size:** 5 members  
+**Project repository:** `https://github.com/Vsvardhan55/NexusFlow-IoT-Rule-Engine`
+
+Personal phone numbers and email addresses are intentionally omitted from this repository README. Team members can use the Infotact Team Workspace for direct contact.
 
 ### Branching Strategy
 
-Each team member will work on an individual development branch.
+The repository currently has the following branches, as shown in the project workspace:
 
 ```text
 main
-│
-├── sethu-vardhan
-├── member-2
-├── member-3
-└── member-4
+├── sethu-vardhan (current working branch)
+├── paavana-s
+├── santhiya-m
+├── satyendra-prajapati
+├── shravya-shruthi
+└── backup-before-sync
 ```
+
+Use the branch associated with your contribution. Keep `main` stable and integrate reviewed changes through pull requests.
 
 ### Contribution Guidelines
 
 1. Clone the central repository.
-2. Switch to your assigned branch.
-3. Work only on your assigned modules.
-4. Commit meaningful changes regularly.
-5. Push your changes to your respective GitHub branch.
-6. Create a Pull Request when your module is ready.
-7. Review and merge approved changes into the main branch.
+2. Switch to your assigned team branch.
+3. Coordinate changes with the team before editing shared modules.
+4. Commit meaningful changes regularly and push them to the remote branch.
+5. Create a Pull Request for review before merging into `main`.
+6. Resolve merge conflicts with the relevant contributors and verify the application after integration.
 
-**Important:** Avoid committing directly to the `main` branch.
-
----
-
+**Important:** Avoid committing directly to `main` unless the team has explicitly agreed to do so.
 ## 🧪 Testing and Quality Assurance
 
 The application will undergo testing to ensure reliability and functionality.
