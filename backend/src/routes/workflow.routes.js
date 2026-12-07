@@ -1,6 +1,11 @@
 
 import { Router } from 'express'
 import { getDatabase } from '../config/database.js'
+import {
+  startWorkflow,
+  stopWorkflow,
+  getRunningWorkflows,
+} from '../services/workflowManager.js'
 
 const router = Router()
 
@@ -116,5 +121,51 @@ router.get('/:workflowId', async (req, res, next) => {
     next(error)
   }
 })
+
+
+// Start a saved workflow
+router.post('/:workflowId/start', async (req, res) => {
+  try {
+    const result = await startWorkflow(req.params.workflowId)
+
+    return res.status(200).json({
+      success: true,
+      message: 'Workflow started successfully.',
+      data: result,
+    })
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message,
+    })
+  }
+})
+
+// Stop a running workflow
+router.post('/:workflowId/stop', (req, res) => {
+  try {
+    const result = stopWorkflow(req.params.workflowId)
+
+    return res.status(200).json({
+      success: true,
+      message: 'Workflow stopped successfully.',
+      data: result,
+    })
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message,
+    })
+  }
+})
+
+// Get currently running workflows
+router.get('/status/running', (_req, res) => {
+  return res.status(200).json({
+    success: true,
+    data: getRunningWorkflows(),
+  })
+})
+
 
 export default router

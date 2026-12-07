@@ -1,0 +1,92 @@
+
+import { Subject, filter, takeUntil } from 'rxjs'
+import { getDatabase } from '../config/database.js'
+import { telemetrySubject } from './telemetryPipeline.js'
+import { compileWorkflow } from './workflowCompiler.js'
+import { createWorkflowRuntime } from './workflowRuntime.js'
+
+const stopSignal = new Subject()
+const activeWorkflows = new Map()
+
+export async function startWorkflow(workflowId) {
+  if (activeWorkflows.has(workflowId)) {
+    throw new Error('This workflow is already running.')
+  }
+
+  const workflow = await getDatabase()
+    .collection('workflows')
+    .findOne({ workflowId })
+
+  if (!workflow) {
+    throw new Error('Workflow not found.')
+  }
+
+  const compiled = compileWorkflow(workflow)
+
+  // Prevent multiple source nodes until branching is supported.
+  if (compiled.sources.length !== 1) {
+    throw new Error('Runtime currently supports exactly one sensor source.')
+  }
+
+  const output = createWorkflowRuntime(compiled, telemetrySubject)
+
+  const workflowStop = new Subject()
+
+  const subscription = output.pipe(
+    takeUntil(workflowStop)
+  ).subscribe({
+    next: (result) => {
+      if (result.alert?.triggered) {
+        console.log(`[WORKFLOW ALERT] ${workflowId}`, result)
+      }
+    },
+    error: (error) => {
+      console.error(`[WORKFLOW ERROR] ${workflowId}:`, error.message)
+      activeWorkflows.delete(workflowId)
+    },
+    complete: () => {
+      activeWorkflows.delete(workflowId)
+    },
+  })
+
+  activeWorkflows.set(workflowId, {
+    subscription,
+    workflowStop,
+  })
+
+  return {
+    workflowId,
+    status: 'running',
+    executionOrder: compiled.executionOrder.map((node) => node.id),
+  }
+}
+
+export function stopWorkflow(workflowId) {
+  const active = activeWorkflows.get(workflowId)
+
+  if (!active) {
+    throw new Error('Workflow is not running.')
+  }
+
+  active.workflowStop.next()
+  active.workflowStop.complete()
+  active.subscription.unsubscribe()
+  activeWorkflows.delete(workflowId)
+
+  return {
+    workflowId,
+    status: 'stopped',
+  }
+}
+
+export function getRunningWorkflows() {
+  return [...activeWorkflows.keys()]
+}
+
+export function stopAllWorkflows() {
+  for (const workflowId of activeWorkflows.keys()) {
+    stopWorkflow(workflowId)
+  }
+
+  stopSignal.complete()
+}
