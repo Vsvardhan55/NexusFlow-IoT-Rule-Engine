@@ -83,70 +83,112 @@ const [isLoaded, setIsLoaded] = useState(false)
 const [isSaving, setIsSaving] = useState(false)
 const [saveMessage, setSaveMessage] = useState('')
 
+
 const saveWorkflowToBackend = async () => {
   try {
     setIsSaving(true)
     setSaveMessage('')
+
+    // Validate arrays
     if (!Array.isArray(nodes) || !Array.isArray(edges)) {
-  setSaveMessage('Invalid workflow: nodes and edges must be arrays.')
-  setIsSaving(false)
-  return
-}
+      throw new Error('Nodes and edges must be arrays.')
+    }
 
-const nodeIds = new Set(nodes.map((node) => node.id))
+    // Validate node structure
+    const nodeIds = new Set()
 
-const invalidNode = nodes.some(
-  (node) =>
-    !node.id ||
-    !node.type ||
-    !node.position ||
-    !Number.isFinite(node.position.x) ||
-    !Number.isFinite(node.position.y)
-)
+    for (const node of nodes) {
+      if (
+        !node ||
+        typeof node.id !== 'string' ||
+        !node.id.trim() ||
+        typeof node.type !== 'string' ||
+        !node.type.trim() ||
+        !node.position ||
+        !Number.isFinite(node.position.x) ||
+        !Number.isFinite(node.position.y) ||
+        !node.data ||
+        typeof node.data !== 'object' ||
+        Array.isArray(node.data)
+      ) {
+        throw new Error('Invalid node structure.')
+      }
 
-if (invalidNode) {
-  setSaveMessage('Invalid workflow: check node IDs, types and positions.')
-  setIsSaving(false)
-  return
-}
+      if (nodeIds.has(node.id)) {
+        throw new Error(`Duplicate node ID: ${node.id}`)
+      }
 
-const invalidEdge = edges.some(
-  (edge) =>
-    !edge.source ||
-    !edge.target ||
-    !nodeIds.has(edge.source) ||
-    !nodeIds.has(edge.target)
-)
+      if (!['sensor', 'filter', 'alert'].includes(node.type)) {
+        throw new Error(`Unsupported node type: ${node.type}`)
+      }
 
-if (invalidEdge) {
-  setSaveMessage('Invalid workflow: check node connections.')
-  setIsSaving(false)
-  return
-}
+      nodeIds.add(node.id)
+    }
 
+    // Validate edge structure
+    const edgeIds = new Set()
+    const connections = new Set()
+
+    for (const edge of edges) {
+      if (
+        !edge ||
+        typeof edge.id !== 'string' ||
+        !edge.id.trim() ||
+        !nodeIds.has(edge.source) ||
+        !nodeIds.has(edge.target)
+      ) {
+        throw new Error('Invalid edge structure or missing node connection.')
+      }
+
+      if (edge.source === edge.target) {
+        throw new Error('A node cannot connect to itself.')
+      }
+
+      if (edgeIds.has(edge.id)) {
+        throw new Error(`Duplicate edge ID: ${edge.id}`)
+      }
+
+      const connectionKey = `${edge.source}->${edge.target}`
+
+      if (connections.has(connectionKey)) {
+        throw new Error('Duplicate workflow connection detected.')
+      }
+
+      edgeIds.add(edge.id)
+      connections.add(connectionKey)
+    }
+
+    // Create a clean JSON snapshot
     const workflow = {
       workflowId: 'nexusflow-main',
       name: 'Temperature Monitoring Workflow',
-      nodes,
-      edges,
+      nodes: JSON.parse(JSON.stringify(nodes)),
+      edges: JSON.parse(JSON.stringify(edges)),
     }
 
+    // Verify JSON serialization
+    const serializedWorkflow = JSON.stringify(workflow)
+    JSON.parse(serializedWorkflow)
+
+    // Save to backend
     const response = await axios.post(
       'http://localhost:5000/api/workflows',
       workflow
     )
 
-    setSaveMessage(response.data.message)
+    setSaveMessage(response.data.message || 'Workflow saved successfully!')
   } catch (error) {
     console.error('Workflow save failed:', error)
-
     setSaveMessage(
-      error.response?.data?.message || 'Unable to save workflow.'
+      error.response?.data?.message ||
+      error.message ||
+      'Unable to save workflow.'
     )
   } finally {
     setIsSaving(false)
   }
 }
+
 
 const loadWorkflowFromBackend = async () => {
   try {
