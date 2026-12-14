@@ -16,6 +16,7 @@ const io = new Server(httpServer, {
   cors: { origin: allowedOrigin, methods: ['GET', 'POST'] },
 })
 
+app.set('io', io)
 app.use(cors({ origin: allowedOrigin }))
 app.use(express.json({ limit: '2mb' }))
 

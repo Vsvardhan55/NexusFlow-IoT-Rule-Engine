@@ -8,7 +8,7 @@ import { createWorkflowRuntime } from './workflowRuntime.js'
 const stopSignal = new Subject()
 const activeWorkflows = new Map()
 
-export async function startWorkflow(workflowId) {
+export async function startWorkflow(workflowId , io) {
   if (activeWorkflows.has(workflowId)) {
     throw new Error('This workflow is already running.')
   }
@@ -36,10 +36,26 @@ export async function startWorkflow(workflowId) {
     takeUntil(workflowStop)
   ).subscribe({
     next: (result) => {
-      if (result.alert?.triggered) {
-        console.log(`[WORKFLOW ALERT] ${workflowId}`, result)
-      }
-    },
+  if (result.alert?.triggered) {
+    const alertPayload = {
+      workflowId,
+      deviceId: result.metadata?.deviceId,
+      metric: result.metadata?.metric,
+      value: result.value,
+      movingAverage: result.movingAverage,
+      unit: result.unit,
+      alert: result.alert,
+      timestamp: result.timestamp,
+      emittedAt: new Date().toISOString(),
+    }
+
+    console.log(`[WORKFLOW ALERT] ${workflowId}`, alertPayload)
+
+    if (io) {
+      io.emit('workflow:alert', alertPayload)
+    }
+  }
+},
     error: (error) => {
       console.error(`[WORKFLOW ERROR] ${workflowId}:`, error.message)
       activeWorkflows.delete(workflowId)

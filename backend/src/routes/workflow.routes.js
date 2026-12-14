@@ -126,7 +126,8 @@ router.get('/:workflowId', async (req, res, next) => {
 // Start a saved workflow
 router.post('/:workflowId/start', async (req, res) => {
   try {
-    const result = await startWorkflow(req.params.workflowId)
+    const io = req.app.get('io')
+const result = await startWorkflow(req.params.workflowId, io)
 
     return res.status(200).json({
       success: true,
