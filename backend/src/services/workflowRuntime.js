@@ -1,19 +1,16 @@
 
-import { filter, map, scan } from 'rxjs'
+import { filter, map, merge, scan } from 'rxjs'
 
-export function createWorkflowRuntime(compiledWorkflow, telemetryStream) {
-  const { executionOrder } = compiledWorkflow
-
-  if (!Array.isArray(executionOrder) || executionOrder.length === 0) {
-    throw new Error('A valid compiled workflow is required.')
+function createChainRuntime(executionOrder, telemetryStream) {
+  if (!Array.isArray(executionOrder) || executionOrder.length < 2) {
+    throw new Error('A valid Sensor-to-Alert chain is required.')
   }
 
-  // Initial runtime supports a linear Sensor → Filter → Alert workflow.
   if (
     executionOrder[0].type !== 'sensor' ||
     executionOrder[executionOrder.length - 1].type !== 'alert'
   ) {
-    throw new Error('Workflow must start with a sensor and end with an alert.')
+    throw new Error('Workflow chain must start with a sensor and end with an alert.')
   }
 
   if (executionOrder.some((node, index) => {
@@ -21,28 +18,25 @@ export function createWorkflowRuntime(compiledWorkflow, telemetryStream) {
     if (index === executionOrder.length - 1) return node.type !== 'alert'
     return node.type !== 'filter'
   })) {
-    throw new Error('Only Sensor → Filter → Alert workflows are currently supported.')
+    throw new Error('Only Sensor → Filter → Alert chains are supported.')
   }
 
-  let stream = telemetryStream
+  const sensor = executionOrder[0]
+  const deviceId = String(sensor.data?.deviceId || '').trim()
+  const metric = String(sensor.data?.metric || '').trim()
+
+  if (!deviceId || !metric) {
+    throw new Error(`Sensor ${sensor.id} needs deviceId and metric.`)
+  }
+
+  let stream = telemetryStream.pipe(
+    filter((reading) =>
+      reading.metadata?.deviceId === deviceId &&
+      reading.metadata?.metric === metric
+    )
+  )
 
   for (const node of executionOrder) {
-    if (node.type === 'sensor') {
-      const deviceId = String(node.data?.deviceId || '').trim()
-      const metric = String(node.data?.metric || '').trim()
-
-      if (!deviceId || !metric) {
-        throw new Error(`Sensor ${node.id} needs deviceId and metric.`)
-      }
-
-      stream = stream.pipe(
-        filter((reading) =>
-          reading.metadata?.deviceId === deviceId &&
-          reading.metadata?.metric === metric
-        )
-      )
-    }
-
     if (node.type === 'filter') {
       const windowSize = node.data.windowSize
 
@@ -99,4 +93,18 @@ export function createWorkflowRuntime(compiledWorkflow, telemetryStream) {
   }
 
   return stream
+}
+
+export function createWorkflowRuntime(compiledWorkflow, telemetryStream) {
+  const { chains } = compiledWorkflow
+
+  if (!Array.isArray(chains) || chains.length === 0) {
+    throw new Error('A valid compiled workflow with chains is required.')
+  }
+
+  const chainStreams = chains.map((chain) =>
+    createChainRuntime(chain.executionOrder, telemetryStream)
+  )
+
+  return merge(...chainStreams)
 }

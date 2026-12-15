@@ -1,14 +1,13 @@
 
-import { Subject, filter, takeUntil } from 'rxjs'
+import { Subject, takeUntil } from 'rxjs'
 import { getDatabase } from '../config/database.js'
 import { telemetrySubject } from './telemetryPipeline.js'
 import { compileWorkflow } from './workflowCompiler.js'
 import { createWorkflowRuntime } from './workflowRuntime.js'
 
-const stopSignal = new Subject()
 const activeWorkflows = new Map()
 
-export async function startWorkflow(workflowId , io) {
+export async function startWorkflow(workflowId, io) {
   if (activeWorkflows.has(workflowId)) {
     throw new Error('This workflow is already running.')
   }
@@ -23,11 +22,7 @@ export async function startWorkflow(workflowId , io) {
 
   const compiled = compileWorkflow(workflow)
 
-  // Prevent multiple source nodes until branching is supported.
-  if (compiled.sources.length !== 1) {
-    throw new Error('Runtime currently supports exactly one sensor source.')
-  }
-
+  // Create independent RxJS pipelines for all workflow chains.
   const output = createWorkflowRuntime(compiled, telemetrySubject)
 
   const workflowStop = new Subject()
@@ -36,26 +31,26 @@ export async function startWorkflow(workflowId , io) {
     takeUntil(workflowStop)
   ).subscribe({
     next: (result) => {
-  if (result.alert?.triggered) {
-    const alertPayload = {
-      workflowId,
-      deviceId: result.metadata?.deviceId,
-      metric: result.metadata?.metric,
-      value: result.value,
-      movingAverage: result.movingAverage,
-      unit: result.unit,
-      alert: result.alert,
-      timestamp: result.timestamp,
-      emittedAt: new Date().toISOString(),
-    }
+      if (result.alert?.triggered) {
+        const alertPayload = {
+          workflowId,
+          deviceId: result.metadata?.deviceId,
+          metric: result.metadata?.metric,
+          value: result.value,
+          movingAverage: result.movingAverage,
+          unit: result.unit,
+          alert: result.alert,
+          timestamp: result.timestamp,
+          emittedAt: new Date().toISOString(),
+        }
 
-    console.log(`[WORKFLOW ALERT] ${workflowId}`, alertPayload)
+        console.log(`[WORKFLOW ALERT] ${workflowId}`, alertPayload)
 
-    if (io) {
-      io.emit('workflow:alert', alertPayload)
-    }
-  }
-},
+        if (io) {
+          io.emit('workflow:alert', alertPayload)
+        }
+      }
+    },
     error: (error) => {
       console.error(`[WORKFLOW ERROR] ${workflowId}:`, error.message)
       activeWorkflows.delete(workflowId)
@@ -74,6 +69,10 @@ export async function startWorkflow(workflowId , io) {
     workflowId,
     status: 'running',
     executionOrder: compiled.executionOrder.map((node) => node.id),
+    chains: compiled.chains.map((chain) => ({
+      sourceId: chain.sourceId,
+      executionOrder: chain.executionOrder.map((node) => node.id),
+    })),
   }
 }
 
@@ -103,6 +102,4 @@ export function stopAllWorkflows() {
   for (const workflowId of activeWorkflows.keys()) {
     stopWorkflow(workflowId)
   }
-
-  stopSignal.complete()
 }

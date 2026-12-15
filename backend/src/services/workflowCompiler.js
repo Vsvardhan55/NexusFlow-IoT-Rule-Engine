@@ -47,10 +47,7 @@ export function compileWorkflow(workflow) {
     const data = node.data || {}
 
     if (node.type === 'filter') {
-      if (
-        !Number.isInteger(data.windowSize) ||
-        data.windowSize < 1
-      ) {
+      if (!Number.isInteger(data.windowSize) || data.windowSize < 1) {
         throw new Error(
           `Filter ${node.id} must have a positive integer windowSize.`
         )
@@ -59,9 +56,7 @@ export function compileWorkflow(workflow) {
 
     if (node.type === 'alert') {
       if (!VALID_ALERT_CONDITIONS.has(data.condition)) {
-        throw new Error(
-          `Alert ${node.id} has an invalid condition.`
-        )
+        throw new Error(`Alert ${node.id} has an invalid condition.`)
       }
 
       if (!Number.isFinite(data.threshold)) {
@@ -75,11 +70,13 @@ export function compileWorkflow(workflow) {
   // 4. Build graph connections
   const adjacency = new Map()
   const inDegree = new Map()
+  const outDegree = new Map()
   const edgeSet = new Set()
 
   for (const id of nodeMap.keys()) {
     adjacency.set(id, [])
     inDegree.set(id, 0)
+    outDegree.set(id, 0)
   }
 
   for (const edge of edges) {
@@ -91,10 +88,7 @@ export function compileWorkflow(workflow) {
       throw new Error('Every edge must have source and target IDs.')
     }
 
-    if (
-      !nodeMap.has(edge.source) ||
-      !nodeMap.has(edge.target)
-    ) {
+    if (!nodeMap.has(edge.source) || !nodeMap.has(edge.target)) {
       throw new Error(
         `Edge references a missing node: ${edge.source} → ${edge.target}`
       )
@@ -112,13 +106,27 @@ export function compileWorkflow(workflow) {
 
     edgeSet.add(edgeKey)
     adjacency.get(edge.source).push(edge.target)
-    inDegree.set(
-      edge.target,
-      inDegree.get(edge.target) + 1
-    )
+
+    inDegree.set(edge.target, inDegree.get(edge.target) + 1)
+    outDegree.set(edge.source, outDegree.get(edge.source) + 1)
   }
 
-  // 5. Find source nodes
+  // 5. Reject branching and shared nodes
+  for (const node of nodes) {
+    if (inDegree.get(node.id) > 1) {
+      throw new Error(
+        `Node ${node.id} cannot have multiple incoming connections.`
+      )
+    }
+
+    if (outDegree.get(node.id) > 1) {
+      throw new Error(
+        `Node ${node.id} cannot have multiple outgoing connections.`
+      )
+    }
+  }
+
+  // 6. Find sensor source nodes
   const sources = nodes.filter(
     (node) => inDegree.get(node.id) === 0
   )
@@ -132,7 +140,8 @@ export function compileWorkflow(workflow) {
     )
   }
 
-  // 6. Calculate topological execution order
+  // 7. Detect circular connections using topological sorting
+  const remainingInDegree = new Map(inDegree)
   const queue = sources.map((node) => node.id)
   const executionOrder = []
 
@@ -142,26 +151,84 @@ export function compileWorkflow(workflow) {
     executionOrder.push(nodeMap.get(currentId))
 
     for (const nextId of adjacency.get(currentId)) {
-      inDegree.set(
+      remainingInDegree.set(
         nextId,
-        inDegree.get(nextId) - 1
+        remainingInDegree.get(nextId) - 1
       )
 
-      if (inDegree.get(nextId) === 0) {
+      if (remainingInDegree.get(nextId) === 0) {
         queue.push(nextId)
       }
     }
   }
 
-  // 7. Detect circular connections
   if (executionOrder.length !== nodes.length) {
+    throw new Error('Circular connection detected in workflow.')
+  }
+
+  // 8. Build independent execution chains
+  const chains = []
+  const visited = new Set()
+
+  for (const source of sources) {
+    const chain = []
+    let currentId = source.id
+
+    while (currentId) {
+      if (visited.has(currentId)) {
+        throw new Error(
+          `Node ${currentId} is shared between workflow chains.`
+        )
+      }
+
+      visited.add(currentId)
+
+      const currentNode = nodeMap.get(currentId)
+      chain.push(currentNode)
+
+      const nextIds = adjacency.get(currentId)
+      currentId = nextIds.length === 1 ? nextIds[0] : null
+    }
+
+    // Each chain must start with a sensor and end with an alert
+    if (
+      chain[0].type !== 'sensor' ||
+      chain[chain.length - 1].type !== 'alert'
+    ) {
+      throw new Error(
+        `Workflow chain starting at ${source.id} must end with an alert node.`
+      )
+    }
+
+    // Only filters are allowed between sensor and alert
+    const hasInvalidNode = chain.some((node, index) => {
+      if (index === 0) return node.type !== 'sensor'
+      if (index === chain.length - 1) return node.type !== 'alert'
+      return node.type !== 'filter'
+    })
+
+    if (hasInvalidNode) {
+      throw new Error(
+        `Invalid node sequence in workflow chain starting at ${source.id}.`
+      )
+    }
+
+    chains.push({
+      sourceId: source.id,
+      executionOrder: chain,
+    })
+  }
+
+  // Ensure every node belongs to exactly one chain
+  if (visited.size !== nodes.length) {
     throw new Error(
-      'Circular connection detected in workflow.'
+      'Every workflow node must belong to an independent Sensor-to-Alert chain.'
     )
   }
 
-  // 8. Return the compiled execution plan
+  // 9. Return the compiled execution plan
   return {
+    chains,
     executionOrder,
     sources: sources.map((node) => node.id),
     edges,
