@@ -8,6 +8,27 @@ import {
 } from '../services/workflowManager.js'
 
 const router = Router()
+// Get saved workflow alert history
+router.get('/alerts', async (req, res, next) => {
+  try {
+    const db = getDatabase()
+
+    const alerts = await db
+      .collection('workflow_alerts')
+      .find({})
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .toArray()
+
+    res.json({
+      success: true,
+      count: alerts.length,
+      data: alerts,
+    })
+  } catch (error) {
+    next(error)
+  }
+})
 
 // Save a workflow in MongoDB
 router.post('/', async (req, res, next) => {

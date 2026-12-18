@@ -1,6 +1,6 @@
 
-import { useState } from 'react'
-import './socket'
+import { useEffect, useState } from 'react'
+import socket from './socket'
 import {
   Activity,
   AlertTriangle,
@@ -49,23 +49,190 @@ const telemetryData = [
   { time: '10:50', value: 72 },
 ]
 
-const devices = [
-  { name: 'Temperature Sensor', id: 'TEMP-001', location: 'Plant A', value: '28.4', unit: '°C', status: 'Online' },
-  { name: 'Vibration Sensor', id: 'VIB-002', location: 'Plant B', value: '42.8', unit: 'mm/s', status: 'Online' },
-  { name: 'Pressure Sensor', id: 'PRS-003', location: 'Plant A', value: '6.2', unit: 'bar', status: 'Online' },
-  { name: 'Humidity Sensor', id: 'HUM-004', location: 'Plant C', value: '—', unit: '%', status: 'Offline' },
-]
 
-const alerts = [
-  { title: 'High vibration detected', device: 'VIB-002 · Plant B', time: '2 min ago', level: 'warning' },
-  { title: 'Device connection restored', device: 'PRS-003 · Plant A', time: '18 min ago', level: 'success' },
-  { title: 'Temperature threshold approaching', device: 'TEMP-001 · Plant A', time: '35 min ago', level: 'warning' },
-]
+
+
 
 function App() {
   const [activePage, setActivePage] = useState('Overview')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [activeWorkflows, setActiveWorkflows] = useState(0)
+  const [devices, setDevices] = useState([])
+  const [alerts, setAlerts] = useState([])
+  useEffect(() => {
+  const fetchRunningWorkflows = async () => {
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/workflows/status/running`
+      )
 
+      const result = await response.json()
+
+      if (result.success) {
+        setActiveWorkflows(
+          Object.keys(result.data || {}).length
+        )
+      }
+    } catch (error) {
+      console.error('Failed to fetch running workflows:', error)
+    }
+  }
+
+  fetchRunningWorkflows()
+}, [])
+useEffect(() => {
+  const fetchDevices = async () => {
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/telemetry/latest?limit=200`
+      )
+
+      const result = await response.json()
+
+      if (result.success) {
+        const latestDevices = new Map()
+
+        result.data.forEach((reading) => {
+          const deviceId = reading.metadata?.deviceId
+
+          if (!deviceId) return
+
+          if (!latestDevices.has(deviceId)) {
+            latestDevices.set(deviceId, reading)
+          }
+        })
+
+        const deviceList = Array.from(latestDevices.values()).map((reading) => {
+          const lastSeen = new Date(reading.timestamp)
+          const isActive = Date.now() - lastSeen.getTime() <= 5 * 60 * 1000
+
+          const metric = reading.metadata?.metric || 'Sensor'
+
+          return {
+            name: `${metric.charAt(0).toUpperCase()}${metric.slice(1)} Sensor`,
+            id: reading.metadata.deviceId,
+            location: reading.metadata.location || 'Unknown',
+            value: String(reading.value),
+            unit: reading.unit || '',
+            status: isActive ? 'Recently Reporting' : 'No Recent Data',
+          }
+        })
+
+        setDevices(deviceList)
+      }
+    } catch (error) {
+      console.error('Failed to fetch devices:', error)
+    }
+  }
+
+  fetchDevices()
+}, [])
+useEffect(() => {
+  const handleTelemetry = (payload) => {
+    const readings = payload.events || []
+
+    setDevices((previousDevices) => {
+      const latestDevices = new Map(
+        previousDevices.map((device) => [device.id, device])
+      )
+
+      readings.forEach((reading) => {
+        const deviceId = reading.metadata?.deviceId
+
+        if (!deviceId) return
+
+        const existing = latestDevices.get(deviceId)
+
+        if (
+          existing &&
+          new Date(existing.timestamp) > new Date(reading.timestamp)
+        ) {
+          return
+        }
+
+        const metric = reading.metadata?.metric || 'Sensor'
+        const lastSeen = new Date(reading.timestamp)
+        const isActive = Date.now() - lastSeen.getTime() <= 5 * 60 * 1000
+
+        latestDevices.set(deviceId, {
+          name: `${metric.charAt(0).toUpperCase()}${metric.slice(1)} Sensor`,
+          id: deviceId,
+          location: reading.metadata?.location || 'Unknown',
+          value: String(reading.value),
+          unit: reading.unit || '',
+          status: isActive ? 'Recently Reporting' : 'No Recent Data',
+          timestamp: reading.timestamp,
+        })
+      })
+
+      return Array.from(latestDevices.values())
+    })
+  }
+
+  socket.on('telemetry:batch', handleTelemetry)
+
+  return () => {
+    socket.off('telemetry:batch', handleTelemetry)
+  }
+}, [])
+
+useEffect(() => {
+  const handleWorkflowAlert = (payload) => {
+    const newAlert = {
+      title: `${payload.metric || 'Sensor'} threshold triggered`,
+      device: `${payload.deviceId || 'Unknown'} · ${payload.workflowId}`,
+      time: new Date(payload.emittedAt || Date.now()).toLocaleTimeString(),
+      level: 'warning',
+    }
+
+    setAlerts((previousAlerts) => [
+      newAlert,
+      ...previousAlerts,
+    ].slice(0, 50))
+  }
+
+  socket.on('workflow:alert', handleWorkflowAlert)
+
+  return () => {
+    socket.off('workflow:alert', handleWorkflowAlert)
+  }
+}, [])
+useEffect(() => {
+  const fetchAlerts = async () => {
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/workflows/alerts`
+      )
+
+      const result = await response.json()
+
+      if (result.success) {
+        const savedAlerts = (result.data || []).map((alert) => ({
+          title: `${alert.metric || 'Sensor'} threshold triggered`,
+          device: `${alert.deviceId || 'Unknown'} · ${alert.workflowId}`,
+          time: new Date(
+            alert.emittedAt || alert.createdAt
+          ).toLocaleTimeString(),
+          level: 'warning',
+        }))
+
+        setAlerts(savedAlerts)
+      }
+    } catch (error) {
+      console.error('Failed to fetch alert history:', error)
+    }
+  }
+
+  fetchAlerts()
+}, [])
+
+
+
+const totalDevices = devices.length
+
+const activeDeviceCount = devices.filter(
+  (device) => device.status === 'Recently Reporting'
+).length
   const navigation = [
     { name: 'Overview', icon: LayoutDashboard },
     { name: 'Devices', icon: Cpu },
@@ -169,10 +336,10 @@ function App() {
             </section>
 
             <section className="stats-grid">
-              <StatCard title="Total Devices" value="128" change="+12 this month" icon={Cpu} color="blue" />
-              <StatCard title="Active Devices" value="116" change="90.6% uptime" icon={Wifi} color="green" />
-              <StatCard title="Active Workflows" value="24" change="All workflows ready" icon={Workflow} color="purple" />
-              <StatCard title="Active Alerts" value="03" change="2 require attention" icon={AlertTriangle} color="orange" />
+             <StatCard title="Total Devices" value={totalDevices} change="Devices reporting to NexusFlow" icon={Cpu} color="blue" />
+             <StatCard title="Active Devices" value={activeDeviceCount} change="Reported in the last 5 minutes" icon={Wifi} color="green" />
+             <StatCard title="Active Workflows" value={activeWorkflows} change="All workflows ready" icon={Workflow} color="purple" />
+            <StatCard title="Active Alerts" value={alerts.length} change="Live alerts this session" icon={AlertTriangle} color="orange" />
             </section>
 
             <section className="content-grid">

@@ -29,28 +29,39 @@ export async function startWorkflow(workflowId, io) {
 
   const subscription = output.pipe(
     takeUntil(workflowStop)
-  ).subscribe({
-    next: (result) => {
-      if (result.alert?.triggered) {
-        const alertPayload = {
-          workflowId,
-          deviceId: result.metadata?.deviceId,
-          metric: result.metadata?.metric,
-          value: result.value,
-          movingAverage: result.movingAverage,
-          unit: result.unit,
-          alert: result.alert,
-          timestamp: result.timestamp,
-          emittedAt: new Date().toISOString(),
-        }
-
-        console.log(`[WORKFLOW ALERT] ${workflowId}`, alertPayload)
-
-        if (io) {
-          io.emit('workflow:alert', alertPayload)
-        }
+).subscribe({
+  next: async (result) => {
+    if (result.alert?.triggered) {
+      const alertPayload = {
+        workflowId,
+        deviceId: result.metadata?.deviceId,
+        metric: result.metadata?.metric,
+        value: result.value,
+        movingAverage: result.movingAverage,
+        unit: result.unit,
+        alert: result.alert,
+        timestamp: result.timestamp,
+        emittedAt: new Date().toISOString(),
       }
-    },
+
+      console.log(`[WORKFLOW ALERT] ${workflowId}`, alertPayload)
+
+      try {
+        const db = getDatabase()
+
+        await db.collection('workflow_alerts').insertOne({
+          ...alertPayload,
+          createdAt: new Date(),
+        })
+      } catch (error) {
+        console.error('Failed to save workflow alert:', error)
+      }
+
+      if (io) {
+        io.emit('workflow:alert', alertPayload)
+      }
+    }
+  },
     error: (error) => {
       console.error(`[WORKFLOW ERROR] ${workflowId}:`, error.message)
       activeWorkflows.delete(workflowId)
