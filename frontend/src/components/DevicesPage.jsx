@@ -7,6 +7,13 @@ function DevicesPage() {
   const [devices, setDevices] = useState([])
   const [selectedDevice, setSelectedDevice] = useState(null)
   const [deviceHistory, setDeviceHistory] = useState([])
+    const [deviceStats, setDeviceStats] = useState({
+            totalReadings: 0,
+            latestValue: 0,
+            highestValue: 0,
+            lowestValue: 0,
+            averageValue: 0,
+          })
 const [historyLoading, setHistoryLoading] = useState(false)
 const [historyError, setHistoryError] = useState('')
   const deletedDeviceIdsRef = useRef(new Set())
@@ -186,7 +193,34 @@ useEffect(() => {
         throw new Error(result.message || 'Unable to load telemetry history.')
       }
 
-      setDeviceHistory(result.data || [])
+      const readings = result.data || []
+
+setDeviceHistory(readings)
+
+const values = readings
+  .map((reading) => Number(reading.value))
+  .filter((value) => Number.isFinite(value))
+
+if (values.length > 0) {
+  setDeviceStats({
+    totalReadings: values.length,
+    latestValue: values[values.length - 1],
+    highestValue: Math.max(...values),
+    lowestValue: Math.min(...values),
+    averageValue:
+      values.reduce((total, value) => total + value, 0) / values.length,
+  })
+} else {
+  setDeviceStats({
+    totalReadings: 0,
+    latestValue: 0,
+    highestValue: 0,
+    lowestValue: 0,
+    averageValue: 0,
+  })
+}
+
+
     } catch (err) {
       setHistoryError(err.message)
     } finally {
@@ -247,6 +281,14 @@ useEffect(() => {
   // Start editing a registered device
 
   const handleViewDetails = (device) => {
+
+    setDeviceStats({
+  totalReadings: 0,
+  latestValue: 0,
+  highestValue: 0,
+  lowestValue: 0,
+  averageValue: 0,
+})
   setSelectedDevice(device)
   setDeviceHistory([])
   setHistoryError('')
@@ -549,6 +591,41 @@ const handleDeleteDevice = async (deviceId) => {
     </div>
     <div style={{ marginTop: '28px' }}>
   <h3>Telemetry History</h3>
+
+<div
+  style={{
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+    gap: '12px',
+    marginBottom: '20px',
+  }}
+>
+  <div className="panel">
+    <p>Total Readings</p>
+    <h3>{deviceStats.totalReadings}</h3>
+  </div>
+
+  <div className="panel">
+    <p>Latest Value</p>
+    <h3>{deviceStats.latestValue}</h3>
+  </div>
+
+  <div className="panel">
+    <p>Highest Value</p>
+    <h3>{deviceStats.highestValue}</h3>
+  </div>
+
+  <div className="panel">
+    <p>Lowest Value</p>
+    <h3>{deviceStats.lowestValue}</h3>
+  </div>
+
+  <div className="panel">
+    <p>Average Value</p>
+    <h3>{deviceStats.averageValue.toFixed(2)}</h3>
+  </div>
+</div>
+
   <p style={{ color: '#94a3b8' }}>
     Previous sensor readings for this device.
   </p>
