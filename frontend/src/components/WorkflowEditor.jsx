@@ -77,11 +77,68 @@ const initialEdges = [
 function WorkflowEditor() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
-const [selectedNodeId, setSelectedNodeId] = useState(null)
-const [isLoaded, setIsLoaded] = useState(false)
+  const [registeredDevices, setRegisteredDevices] = useState([])
+  const [selectedNodeId, setSelectedNodeId] = useState(null)
+  const [selectedEdgeId, setSelectedEdgeId] = useState(null)
+  const [isLoaded, setIsLoaded] = useState(false)
 
 const [isSaving, setIsSaving] = useState(false)
 const [saveMessage, setSaveMessage] = useState('')
+const [executionStatus, setExecutionStatus] = useState('Stopped')
+const [isExecuting, setIsExecuting] = useState(false)
+
+const startWorkflow = async () => {
+  try {
+    setIsExecuting(true)
+    setExecutionStatus('Starting...')
+
+    await axios.post(
+      'http://localhost:5000/api/workflows/nexusflow-main/start'
+    )
+
+    setExecutionStatus('Running')
+    setSaveMessage('Workflow started successfully!')
+  } catch (error) {
+    setExecutionStatus('Error')
+    setSaveMessage(
+      error.response?.data?.message || 'Unable to start workflow.'
+    )
+  } finally {
+    setIsExecuting(false)
+  }
+}
+
+const stopWorkflow = async () => {
+  try {
+    await axios.post(
+      'http://localhost:5000/api/workflows/nexusflow-main/stop'
+    )
+
+    setExecutionStatus('Stopped')
+    setSaveMessage('Workflow stopped successfully!')
+  } catch (error) {
+    setExecutionStatus('Error')
+    setSaveMessage(
+      error.response?.data?.message || 'Unable to stop workflow.'
+    )
+  }
+}
+
+useEffect(() => {
+  const fetchRegisteredDevices = async () => {
+    try {
+      const response = await axios.get(
+        'http://localhost:5000/api/devices'
+      )
+
+      setRegisteredDevices(response.data.data || [])
+    } catch (error) {
+      console.error('Unable to fetch registered devices:', error)
+    }
+  }
+
+  fetchRegisteredDevices()
+}, [])
 
 
 const saveWorkflowToBackend = async () => {
@@ -118,11 +175,42 @@ const saveWorkflowToBackend = async () => {
         throw new Error(`Duplicate node ID: ${node.id}`)
       }
 
-      if (!['sensor', 'filter', 'alert'].includes(node.type)) {
-        throw new Error(`Unsupported node type: ${node.type}`)
-      }
+     if (!['sensor', 'filter', 'alert'].includes(node.type)) {
+  throw new Error(`Unsupported node type: ${node.type}`)
+}
 
-      nodeIds.add(node.id)
+// Validate Sensor configuration
+if (node.type === 'sensor') {
+  if (!node.data.deviceId?.trim()) {
+    throw new Error(`Sensor ${node.id}: Device ID is required.`)
+  }
+
+  if (!['Temperature', 'Humidity', 'Pressure', 'Voltage'].includes(node.data.metric)) {
+    throw new Error(`Sensor ${node.id}: Invalid metric.`)
+  }
+}
+
+// Validate Filter configuration
+if (node.type === 'filter') {
+  const windowSize = Number(node.data.windowSize)
+
+  if (!Number.isInteger(windowSize) || windowSize < 1) {
+    throw new Error(`Filter ${node.id}: Window Size must be a positive integer.`)
+  }
+}
+
+// Validate Alert configuration
+if (node.type === 'alert') {
+  if (!['Greater than', 'Less than', 'Equal to'].includes(node.data.condition)) {
+    throw new Error(`Alert ${node.id}: Invalid condition.`)
+  }
+
+  if (!Number.isFinite(Number(node.data.threshold))) {
+    throw new Error(`Alert ${node.id}: Threshold must be a valid number.`)
+  }
+}
+
+nodeIds.add(node.id)
     }
 
     // Validate edge structure
@@ -304,6 +392,7 @@ const selectedNode = nodes.find(
  const handleNodeClick = useCallback((event, node) => {
   setSelectedNodeId(node.id)
 }, [])
+
 const updateNodeData = (field, value) => {
   setNodes((currentNodes) =>
     currentNodes.map((node) =>
@@ -319,6 +408,48 @@ const updateNodeData = (field, value) => {
     )
   )
 }
+
+const handleDeleteSelectedNode = () => {
+  if (!selectedNodeId) return
+
+  const confirmed = window.confirm(
+    'Are you sure you want to delete this node?'
+  )
+
+  if (!confirmed) return
+
+  setNodes((currentNodes) =>
+    currentNodes.filter((node) => node.id !== selectedNodeId)
+  )
+
+  setEdges((currentEdges) =>
+    currentEdges.filter(
+      (edge) =>
+        edge.source !== selectedNodeId &&
+        edge.target !== selectedNodeId
+    )
+  )
+
+  setSelectedNodeId(null)
+  setSaveMessage('Node deleted successfully.')
+}
+
+
+const handleDeleteSelectedEdge = () => {
+  if (!selectedEdgeId) {
+    setSaveMessage('Please select a connection first.')
+    return
+  }
+
+  setEdges((currentEdges) =>
+    currentEdges.filter((edge) => edge.id !== selectedEdgeId)
+  )
+
+  setSelectedEdgeId(null)
+  setSaveMessage('Connection deleted successfully.')
+}
+
+
   return (
     <section className="workflow-editor">
       <div className="workflow-toolbar">
@@ -339,6 +470,20 @@ const updateNodeData = (field, value) => {
   Load Workflow
 </button>
 
+      <button
+        onClick={startWorkflow}
+        disabled={isExecuting || executionStatus === 'Running'}
+      >
+        {isExecuting ? 'Starting...' : 'Start Workflow'}
+      </button>
+
+      <button
+        onClick={stopWorkflow}
+        disabled={executionStatus !== 'Running'}
+      >
+        Stop Workflow
+      </button>
+
   <button
     onClick={() => {
       if (window.confirm('Reset workflow to its original state?')) {
@@ -350,61 +495,88 @@ const updateNodeData = (field, value) => {
   >
     Reset
   </button>
-</div>
-  {saveMessage && (
-  <p className="workflow-save-message">{saveMessage}</p>
-)}
+    </div>
+
+    <p>
+      Execution Status: <strong>{executionStatus}</strong>
+    </p>
+
+    {saveMessage && (
+      <p className="workflow-save-message">{saveMessage}</p>
+    )}
       </div>
 
       <div className="workflow-canvas">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onNodeClick={handleNodeClick}
-          defaultEdgeOptions={{
-            type: 'smoothstep',
-            animated: true,
-            style: { stroke: '#22d3ee', strokeWidth: 2 },
-          }}
-          fitView
-          fitViewOptions={{ padding: 0.2 }}
-          deleteKeyCode={['Backspace', 'Delete']}
-          snapToGrid
-          snapGrid={[15, 15]}
-        >
-          <Background
-            variant={BackgroundVariant.Dots}
-            gap={20}
-            size={1}
-            color="#334155"
-          />
-          <Controls />
-          <MiniMap
-            nodeColor={(node) => {
-              if (node.type === 'sensor') return '#06b6d4'
-              if (node.type === 'filter') return '#8b5cf6'
-              if (node.type === 'alert') return '#f59e0b'
-              return '#64748b'
-            }}
-            maskColor="rgba(10, 17, 30, 0.75)"
-          />
-        </ReactFlow>
-        {selectedNode && (
+  <ReactFlow
+    nodes={nodes}
+    edges={edges}
+    nodeTypes={nodeTypes}
+    onNodesChange={onNodesChange}
+    onEdgesChange={onEdgesChange}
+    onConnect={onConnect}
+    onNodeClick={handleNodeClick}
+    defaultEdgeOptions={{
+      type: 'smoothstep',
+      animated: true,
+      style: { stroke: '#22d3ee', strokeWidth: 2 },
+    }}
+    fitView
+    fitViewOptions={{ padding: 0.2 }}
+    deleteKeyCode={['Backspace', 'Delete']}
+    snapToGrid
+    snapGrid={[15, 15]}
+  >
+    <Background
+      variant={BackgroundVariant.Dots}
+      gap={20}
+      size={1}
+      color="#334155"
+    />
+    <Controls />
+    <MiniMap
+      nodeColor={(node) => {
+        if (node.type === 'sensor') return '#06b6d4'
+        if (node.type === 'filter') return '#8b5cf6'
+        if (node.type === 'alert') return '#f59e0b'
+        return '#64748b'
+      }}
+      maskColor="rgba(10, 17, 30, 0.75)"
+    />
+  </ReactFlow>
+</div>
+
+      {selectedNode && (
   <aside className="node-config-panel">
     <h3>Node Configuration</h3>
     <p>Selected: {selectedNode.type}</p>
 
     {selectedNode.type === 'sensor' && (
       <>
-        <label>Device ID</label>
-       <input
+        <label>Registered Device</label>
+
+<select
   value={selectedNode.data.deviceId || ''}
-  onChange={(e) => updateNodeData('deviceId', e.target.value)}
-/>
+  onChange={(e) => {
+    const selectedDevice = registeredDevices.find(
+      (device) => device.deviceId === e.target.value
+    )
+
+    updateNodeData('deviceId', e.target.value)
+
+    if (selectedDevice) {
+      updateNodeData('location', selectedDevice.location)
+      updateNodeData('deviceName', selectedDevice.name)
+    }
+  }}
+>
+  <option value="">Select a registered device</option>
+
+  {registeredDevices.map((device) => (
+    <option key={device.deviceId} value={device.deviceId}>
+      {device.deviceId} - {device.name}
+    </option>
+  ))}
+</select>
 
         <label>Metric</label>
        <select
@@ -454,12 +626,27 @@ const updateNodeData = (field, value) => {
       </>
     )}
 
+
+    <button
+  onClick={handleDeleteSelectedNode}
+  style={{
+    backgroundColor: '#dc2626',
+    color: 'white',
+    padding: '10px',
+    borderRadius: '6px',
+    border: 'none',
+    cursor: 'pointer',
+  }}
+>
+  Delete Selected Node
+</button>
+
     <button onClick={() => setSelectedNodeId(null)}>
       Close Settings
     </button>
   </aside>
 )}
-      </div>
+
     </section>
   )
 }
