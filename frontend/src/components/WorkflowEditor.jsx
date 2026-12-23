@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
 import {
@@ -81,261 +80,277 @@ function WorkflowEditor() {
   const [selectedNodeId, setSelectedNodeId] = useState(null)
   const [selectedEdgeId, setSelectedEdgeId] = useState(null)
   const [isLoaded, setIsLoaded] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [saveMessage, setSaveMessage] = useState('')
+  const [executionStatus, setExecutionStatus] = useState('Stopped')
+  const [isExecuting, setIsExecuting] = useState(false)
 
-const [isSaving, setIsSaving] = useState(false)
-const [saveMessage, setSaveMessage] = useState('')
-const [executionStatus, setExecutionStatus] = useState('Stopped')
-const [isExecuting, setIsExecuting] = useState(false)
+  const selectedNode = nodes.find((node) => node.id === selectedNodeId)
 
-const startWorkflow = async () => {
-  try {
-    setIsExecuting(true)
-    setExecutionStatus('Starting...')
+  useEffect(() => {
+    const fetchRegisteredDevices = async () => {
+      try {
+        const response = await axios.get('http://localhost:5000/api/devices')
+        setRegisteredDevices(response.data.data || [])
+      } catch (error) {
+        console.error('Unable to fetch registered devices:', error)
+        setSaveMessage('Unable to load registered devices.')
+      }
+    }
 
-    await axios.post(
-      'http://localhost:5000/api/workflows/nexusflow-main/start'
+    fetchRegisteredDevices()
+  }, [])
+
+  useEffect(() => {
+    const savedWorkflow = localStorage.getItem('nexusflow-workflow')
+
+    if (savedWorkflow) {
+      try {
+        const workflow = JSON.parse(savedWorkflow)
+
+        if (Array.isArray(workflow.nodes) && Array.isArray(workflow.edges)) {
+          setNodes(workflow.nodes)
+          setEdges(workflow.edges)
+        }
+      } catch (error) {
+        console.error('Unable to load saved workflow:', error)
+      }
+    }
+
+    setIsLoaded(true)
+  }, [setNodes, setEdges])
+
+  useEffect(() => {
+    if (!isLoaded) return
+
+    localStorage.setItem(
+      'nexusflow-workflow',
+      JSON.stringify({ nodes, edges })
     )
+  }, [nodes, edges, isLoaded])
 
-    setExecutionStatus('Running')
-    setSaveMessage('Workflow started successfully!')
-  } catch (error) {
-    setExecutionStatus('Error')
-    setSaveMessage(
-      error.response?.data?.message || 'Unable to start workflow.'
-    )
-  } finally {
-    setIsExecuting(false)
-  }
-}
-
-const stopWorkflow = async () => {
-  try {
-    await axios.post(
-      'http://localhost:5000/api/workflows/nexusflow-main/stop'
-    )
-
-    setExecutionStatus('Stopped')
-    setSaveMessage('Workflow stopped successfully!')
-  } catch (error) {
-    setExecutionStatus('Error')
-    setSaveMessage(
-      error.response?.data?.message || 'Unable to stop workflow.'
-    )
-  }
-}
-
-useEffect(() => {
-  const fetchRegisteredDevices = async () => {
+  const startWorkflow = async () => {
     try {
-      const response = await axios.get(
-        'http://localhost:5000/api/devices'
+      setIsExecuting(true)
+      setExecutionStatus('Starting...')
+      setSaveMessage('')
+
+      await axios.post(
+        'http://localhost:5000/api/workflows/nexusflow-main/start'
       )
 
-      setRegisteredDevices(response.data.data || [])
+      setExecutionStatus('Running')
+      setSaveMessage('Workflow started successfully!')
     } catch (error) {
-      console.error('Unable to fetch registered devices:', error)
+      setExecutionStatus('Error')
+      setSaveMessage(
+        error.response?.data?.message || 'Unable to start workflow.'
+      )
+    } finally {
+      setIsExecuting(false)
     }
   }
 
-  fetchRegisteredDevices()
-}, [])
-
-
-const saveWorkflowToBackend = async () => {
-  try {
-    setIsSaving(true)
-    setSaveMessage('')
-
-    // Validate arrays
-    if (!Array.isArray(nodes) || !Array.isArray(edges)) {
-      throw new Error('Nodes and edges must be arrays.')
-    }
-
-    // Validate node structure
-    const nodeIds = new Set()
-
-    for (const node of nodes) {
-      if (
-        !node ||
-        typeof node.id !== 'string' ||
-        !node.id.trim() ||
-        typeof node.type !== 'string' ||
-        !node.type.trim() ||
-        !node.position ||
-        !Number.isFinite(node.position.x) ||
-        !Number.isFinite(node.position.y) ||
-        !node.data ||
-        typeof node.data !== 'object' ||
-        Array.isArray(node.data)
-      ) {
-        throw new Error('Invalid node structure.')
-      }
-
-      if (nodeIds.has(node.id)) {
-        throw new Error(`Duplicate node ID: ${node.id}`)
-      }
-
-     if (!['sensor', 'filter', 'alert'].includes(node.type)) {
-  throw new Error(`Unsupported node type: ${node.type}`)
-}
-
-// Validate Sensor configuration
-if (node.type === 'sensor') {
-  if (!node.data.deviceId?.trim()) {
-    throw new Error(`Sensor ${node.id}: Device ID is required.`)
-  }
-
-  if (!['Temperature', 'Humidity', 'Pressure', 'Voltage'].includes(node.data.metric)) {
-    throw new Error(`Sensor ${node.id}: Invalid metric.`)
-  }
-}
-
-// Validate Filter configuration
-if (node.type === 'filter') {
-  const windowSize = Number(node.data.windowSize)
-
-  if (!Number.isInteger(windowSize) || windowSize < 1) {
-    throw new Error(`Filter ${node.id}: Window Size must be a positive integer.`)
-  }
-}
-
-// Validate Alert configuration
-if (node.type === 'alert') {
-  if (!['Greater than', 'Less than', 'Equal to'].includes(node.data.condition)) {
-    throw new Error(`Alert ${node.id}: Invalid condition.`)
-  }
-
-  if (!Number.isFinite(Number(node.data.threshold))) {
-    throw new Error(`Alert ${node.id}: Threshold must be a valid number.`)
-  }
-}
-
-nodeIds.add(node.id)
-    }
-
-    // Validate edge structure
-    const edgeIds = new Set()
-    const connections = new Set()
-
-    for (const edge of edges) {
-      if (
-        !edge ||
-        typeof edge.id !== 'string' ||
-        !edge.id.trim() ||
-        !nodeIds.has(edge.source) ||
-        !nodeIds.has(edge.target)
-      ) {
-        throw new Error('Invalid edge structure or missing node connection.')
-      }
-
-      if (edge.source === edge.target) {
-        throw new Error('A node cannot connect to itself.')
-      }
-
-      if (edgeIds.has(edge.id)) {
-        throw new Error(`Duplicate edge ID: ${edge.id}`)
-      }
-
-      const connectionKey = `${edge.source}->${edge.target}`
-
-      if (connections.has(connectionKey)) {
-        throw new Error('Duplicate workflow connection detected.')
-      }
-
-      edgeIds.add(edge.id)
-      connections.add(connectionKey)
-    }
-
-    // Create a clean JSON snapshot
-    const workflow = {
-      workflowId: 'nexusflow-main',
-      name: 'Temperature Monitoring Workflow',
-      nodes: JSON.parse(JSON.stringify(nodes)),
-      edges: JSON.parse(JSON.stringify(edges)),
-    }
-
-    // Verify JSON serialization
-    const serializedWorkflow = JSON.stringify(workflow)
-    JSON.parse(serializedWorkflow)
-
-    // Save to backend
-    const response = await axios.post(
-      'http://localhost:5000/api/workflows',
-      workflow
-    )
-
-    setSaveMessage(response.data.message || 'Workflow saved successfully!')
-  } catch (error) {
-    console.error('Workflow save failed:', error)
-    setSaveMessage(
-      error.response?.data?.message ||
-      error.message ||
-      'Unable to save workflow.'
-    )
-  } finally {
-    setIsSaving(false)
-  }
-}
-
-
-const loadWorkflowFromBackend = async () => {
-  try {
-    setSaveMessage('Loading workflow...')
-
-    const response = await axios.get(
-      'http://localhost:5000/api/workflows/nexusflow-main'
-    )
-
-    const workflow = response.data.data
-
-    setNodes(workflow.nodes)
-    setEdges(workflow.edges)
-    setSelectedNodeId(null)
-
-    setSaveMessage('Workflow loaded successfully!')
-  } catch (error) {
-    console.error('Workflow loading failed:', error)
-
-    setSaveMessage(
-      error.response?.data?.message || 'Unable to load workflow.'
-    )
-  }
-}
-useEffect(() => {
-  const savedWorkflow = localStorage.getItem('nexusflow-workflow')
-
-  if (savedWorkflow) {
+  const stopWorkflow = async () => {
     try {
-      const workflow = JSON.parse(savedWorkflow)
+      setIsExecuting(true)
+      await axios.post(
+        'http://localhost:5000/api/workflows/nexusflow-main/stop'
+      )
 
-      if (Array.isArray(workflow.nodes) && Array.isArray(workflow.edges)) {
-        setNodes(workflow.nodes)
-        setEdges(workflow.edges)
-      }
+      setExecutionStatus('Stopped')
+      setSaveMessage('Workflow stopped successfully!')
     } catch (error) {
-      console.error('Unable to load saved workflow:', error)
+      setExecutionStatus('Error')
+      setSaveMessage(
+        error.response?.data?.message || 'Unable to stop workflow.'
+      )
+    } finally {
+      setIsExecuting(false)
     }
   }
 
-  setIsLoaded(true)
-}, [setNodes, setEdges])
-useEffect(() => {
-  if (!isLoaded) return
+  const saveWorkflowToBackend = async () => {
+    try {
+      setIsSaving(true)
+      setSaveMessage('')
 
-  const workflow = {
-    nodes,
-    edges,
+      if (!Array.isArray(nodes) || !Array.isArray(edges)) {
+        throw new Error('Nodes and edges must be arrays.')
+      }
+
+      const nodeIds = new Set()
+
+      for (const node of nodes) {
+        if (
+          !node ||
+          typeof node.id !== 'string' ||
+          !node.id.trim() ||
+          typeof node.type !== 'string' ||
+          !node.type.trim() ||
+          !node.position ||
+          !Number.isFinite(node.position.x) ||
+          !Number.isFinite(node.position.y) ||
+          !node.data ||
+          typeof node.data !== 'object' ||
+          Array.isArray(node.data)
+        ) {
+          throw new Error('Invalid node structure.')
+        }
+
+        if (nodeIds.has(node.id)) {
+          throw new Error(`Duplicate node ID: ${node.id}`)
+        }
+
+        if (!['sensor', 'filter', 'alert'].includes(node.type)) {
+          throw new Error(`Unsupported node type: ${node.type}`)
+        }
+
+        if (node.type === 'sensor') {
+          if (
+            typeof node.data.deviceId !== 'string' ||
+            !node.data.deviceId.trim()
+          ) {
+            throw new Error(`Sensor ${node.id}: Device ID is required.`)
+          }
+
+          if (
+            !['Temperature', 'Humidity', 'Pressure', 'Voltage'].includes(
+              node.data.metric
+            )
+          ) {
+            throw new Error(`Sensor ${node.id}: Invalid metric.`)
+          }
+        }
+
+        if (node.type === 'filter') {
+          const windowSize = Number(node.data.windowSize)
+
+          if (!Number.isInteger(windowSize) || windowSize < 1) {
+            throw new Error(
+              `Filter ${node.id}: Window Size must be a positive integer.`
+            )
+          }
+        }
+
+        if (node.type === 'alert') {
+          if (
+            !['Greater than', 'Less than', 'Equal to'].includes(
+              node.data.condition
+            )
+          ) {
+            throw new Error(`Alert ${node.id}: Invalid condition.`)
+          }
+
+          if (
+            node.data.threshold === '' ||
+            node.data.threshold === null ||
+            node.data.threshold === undefined ||
+            !Number.isFinite(Number(node.data.threshold))
+          ) {
+            throw new Error(`Alert ${node.id}: Threshold must be a valid number.`)
+          }
+        }
+
+        nodeIds.add(node.id)
+      }
+
+      const edgeIds = new Set()
+      const connections = new Set()
+
+      for (const edge of edges) {
+        if (
+          !edge ||
+          typeof edge.id !== 'string' ||
+          !edge.id.trim() ||
+          !nodeIds.has(edge.source) ||
+          !nodeIds.has(edge.target)
+        ) {
+          throw new Error(
+            'Invalid edge structure or missing node connection.'
+          )
+        }
+
+        if (edge.source === edge.target) {
+          throw new Error('A node cannot connect to itself.')
+        }
+
+        if (edgeIds.has(edge.id)) {
+          throw new Error(`Duplicate edge ID: ${edge.id}`)
+        }
+
+        const connectionKey = `${edge.source}->${edge.target}`
+
+        if (connections.has(connectionKey)) {
+          throw new Error('Duplicate workflow connection detected.')
+        }
+
+        edgeIds.add(edge.id)
+        connections.add(connectionKey)
+      }
+
+      const workflow = {
+        workflowId: 'nexusflow-main',
+        name: 'Temperature Monitoring Workflow',
+        nodes: JSON.parse(JSON.stringify(nodes)),
+        edges: JSON.parse(JSON.stringify(edges)),
+      }
+
+      const serializedWorkflow = JSON.stringify(workflow)
+      JSON.parse(serializedWorkflow)
+
+      const response = await axios.post(
+        'http://localhost:5000/api/workflows',
+        workflow
+      )
+
+      setSaveMessage(
+        response.data.message || 'Workflow saved successfully!'
+      )
+    } catch (error) {
+      console.error('Workflow save failed:', error)
+      setSaveMessage(
+        error.response?.data?.message ||
+        error.message ||
+        'Unable to save workflow.'
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
-  localStorage.setItem(
-    'nexusflow-workflow',
-    JSON.stringify(workflow)
-  )
-}, [nodes, edges, isLoaded])
+  const loadWorkflowFromBackend = async () => {
+    try {
+      setSaveMessage('Loading workflow...')
 
-const selectedNode = nodes.find(
-  (node) => node.id === selectedNodeId
-)
+      const response = await axios.get(
+        'http://localhost:5000/api/workflows/nexusflow-main'
+      )
+
+      const workflow = response.data.data
+
+      if (
+        !workflow ||
+        !Array.isArray(workflow.nodes) ||
+        !Array.isArray(workflow.edges)
+      ) {
+        throw new Error('The saved workflow has an invalid format.')
+      }
+
+      setNodes(workflow.nodes)
+      setEdges(workflow.edges)
+      setSelectedNodeId(null)
+      setSelectedEdgeId(null)
+      setSaveMessage('Workflow loaded successfully!')
+    } catch (error) {
+      console.error('Workflow loading failed:', error)
+      setSaveMessage(
+        error.response?.data?.message ||
+        error.message ||
+        'Unable to load workflow.'
+      )
+    }
+  }
 
   const onConnect = useCallback(
     (connection) => {
@@ -347,11 +362,12 @@ const selectedNode = nodes.find(
             animated: true,
             style: { stroke: '#22d3ee', strokeWidth: 2 },
           },
-          currentEdges,
-        ),
+          currentEdges
+        )
       )
+      setSelectedEdgeId(null)
     },
-    [setEdges],
+    [setEdges]
   )
 
   const addNode = (type) => {
@@ -359,9 +375,9 @@ const selectedNode = nodes.find(
 
     const nodeData = {
       sensor: {
-        deviceId: 'SENSOR-NEW',
+        deviceId: '',
         metric: 'Temperature',
-        value: 25.0,
+        value: 25,
         unit: '°C',
       },
       filter: {
@@ -387,68 +403,101 @@ const selectedNode = nodes.find(
         data: nodeData[type],
       },
     ])
+
+    setSelectedNodeId(id)
+    setSelectedEdgeId(null)
   }
 
- const handleNodeClick = useCallback((event, node) => {
-  setSelectedNodeId(node.id)
-}, [])
+  const handleNodeClick = useCallback((event, node) => {
+    setSelectedNodeId(node.id)
+    setSelectedEdgeId(null)
+  }, [])
 
-const updateNodeData = (field, value) => {
-  setNodes((currentNodes) =>
-    currentNodes.map((node) =>
-      node.id === selectedNodeId
-        ? {
-            ...node,
-            data: {
-              ...node.data,
-              [field]: value,
-            },
-          }
-        : node
+  const handleEdgeClick = useCallback((event, edge) => {
+    setSelectedEdgeId(edge.id)
+    setSelectedNodeId(null)
+  }, [])
+
+  const handlePaneClick = useCallback(() => {
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+  }, [])
+
+  const updateNodeData = (field, value) => {
+    setNodes((currentNodes) =>
+      currentNodes.map((node) =>
+        node.id === selectedNodeId
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                [field]: value,
+              },
+            }
+          : node
+      )
     )
-  )
-}
-
-const handleDeleteSelectedNode = () => {
-  if (!selectedNodeId) return
-
-  const confirmed = window.confirm(
-    'Are you sure you want to delete this node?'
-  )
-
-  if (!confirmed) return
-
-  setNodes((currentNodes) =>
-    currentNodes.filter((node) => node.id !== selectedNodeId)
-  )
-
-  setEdges((currentEdges) =>
-    currentEdges.filter(
-      (edge) =>
-        edge.source !== selectedNodeId &&
-        edge.target !== selectedNodeId
-    )
-  )
-
-  setSelectedNodeId(null)
-  setSaveMessage('Node deleted successfully.')
-}
-
-
-const handleDeleteSelectedEdge = () => {
-  if (!selectedEdgeId) {
-    setSaveMessage('Please select a connection first.')
-    return
   }
 
-  setEdges((currentEdges) =>
-    currentEdges.filter((edge) => edge.id !== selectedEdgeId)
-  )
+  const handleDeleteSelectedNode = () => {
+    if (!selectedNodeId) return
 
-  setSelectedEdgeId(null)
-  setSaveMessage('Connection deleted successfully.')
-}
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this node? Its connections will also be removed.'
+    )
 
+    if (!confirmed) return
+
+    setNodes((currentNodes) =>
+      currentNodes.filter((node) => node.id !== selectedNodeId)
+    )
+
+    setEdges((currentEdges) =>
+      currentEdges.filter(
+        (edge) =>
+          edge.source !== selectedNodeId &&
+          edge.target !== selectedNodeId
+      )
+    )
+
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+    setSaveMessage('Node and its connections deleted. Save the workflow to persist this change.')
+  }
+
+  const handleDeleteSelectedEdge = () => {
+    if (!selectedEdgeId) {
+      setSaveMessage('Select a connection line first.')
+      return
+    }
+
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this connection?'
+    )
+
+    if (!confirmed) return
+
+    setEdges((currentEdges) =>
+      currentEdges.filter((edge) => edge.id !== selectedEdgeId)
+    )
+
+    setSelectedEdgeId(null)
+    setSaveMessage('Connection deleted. Save the workflow to persist this change.')
+  }
+
+  const handleReset = () => {
+    const confirmed = window.confirm(
+      'Reset workflow to its original state?'
+    )
+
+    if (!confirmed) return
+
+    setNodes(initialNodes)
+    setEdges(initialEdges)
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+    setSaveMessage('Workflow reset. Save the workflow to persist this change.')
+  }
 
   return (
     <section className="workflow-editor">
@@ -459,194 +508,223 @@ const handleDeleteSelectedEdge = () => {
         </div>
 
         <div className="workflow-actions">
-  <button onClick={() => addNode('sensor')}>+ Sensor</button>
-  <button onClick={() => addNode('filter')}>+ Filter</button>
-  <button onClick={() => addNode('alert')}>+ Alert</button>
+          <button onClick={() => addNode('sensor')}>+ Sensor</button>
+          <button onClick={() => addNode('filter')}>+ Filter</button>
+          <button onClick={() => addNode('alert')}>+ Alert</button>
 
-  <button onClick={saveWorkflowToBackend} disabled={isSaving}>
-  {isSaving ? 'Saving...' : 'Save Workflow'}
-   </button>
-   <button onClick={loadWorkflowFromBackend}>
-  Load Workflow
-</button>
+          <button onClick={saveWorkflowToBackend} disabled={isSaving}>
+            {isSaving ? 'Saving...' : 'Save Workflow'}
+          </button>
 
-      <button
-        onClick={startWorkflow}
-        disabled={isExecuting || executionStatus === 'Running'}
-      >
-        {isExecuting ? 'Starting...' : 'Start Workflow'}
-      </button>
+          <button onClick={loadWorkflowFromBackend} disabled={isSaving}>
+            Load Workflow
+          </button>
 
-      <button
-        onClick={stopWorkflow}
-        disabled={executionStatus !== 'Running'}
-      >
-        Stop Workflow
-      </button>
+          <button
+            onClick={startWorkflow}
+            disabled={isExecuting || executionStatus === 'Running'}
+          >
+            {isExecuting ? 'Starting...' : 'Start Workflow'}
+          </button>
 
-  <button
-    onClick={() => {
-      if (window.confirm('Reset workflow to its original state?')) {
-        setNodes(initialNodes)
-        setEdges(initialEdges)
-        setSelectedNodeId(null)
-      }
-    }}
-  >
-    Reset
-  </button>
-    </div>
+          <button
+            onClick={stopWorkflow}
+            disabled={isExecuting || executionStatus !== 'Running'}
+          >
+            Stop Workflow
+          </button>
 
-    <p>
-      Execution Status: <strong>{executionStatus}</strong>
-    </p>
+          <button onClick={handleReset}>Reset</button>
+        </div>
 
-    {saveMessage && (
-      <p className="workflow-save-message">{saveMessage}</p>
-    )}
+        <p>
+          Execution Status: <strong>{executionStatus}</strong>
+        </p>
+
+        {saveMessage && (
+          <p className="workflow-save-message" role="status">
+            {saveMessage}
+          </p>
+        )}
       </div>
 
       <div className="workflow-canvas">
-  <ReactFlow
-    nodes={nodes}
-    edges={edges}
-    nodeTypes={nodeTypes}
-    onNodesChange={onNodesChange}
-    onEdgesChange={onEdgesChange}
-    onConnect={onConnect}
-    onNodeClick={handleNodeClick}
-    defaultEdgeOptions={{
-      type: 'smoothstep',
-      animated: true,
-      style: { stroke: '#22d3ee', strokeWidth: 2 },
-    }}
-    fitView
-    fitViewOptions={{ padding: 0.2 }}
-    deleteKeyCode={['Backspace', 'Delete']}
-    snapToGrid
-    snapGrid={[15, 15]}
-  >
-    <Background
-      variant={BackgroundVariant.Dots}
-      gap={20}
-      size={1}
-      color="#334155"
-    />
-    <Controls />
-    <MiniMap
-      nodeColor={(node) => {
-        if (node.type === 'sensor') return '#06b6d4'
-        if (node.type === 'filter') return '#8b5cf6'
-        if (node.type === 'alert') return '#f59e0b'
-        return '#64748b'
-      }}
-      maskColor="rgba(10, 17, 30, 0.75)"
-    />
-  </ReactFlow>
-</div>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeClick={handleNodeClick}
+          onEdgeClick={handleEdgeClick}
+          onPaneClick={handlePaneClick}
+          defaultEdgeOptions={{
+            type: 'smoothstep',
+            animated: true,
+            selectable: true,
+            style: { stroke: '#22d3ee', strokeWidth: 2 },
+          }}
+          fitView
+          fitViewOptions={{ padding: 0.2 }}
+          snapToGrid
+          snapGrid={[15, 15]}
+        >
+          <Background
+            variant={BackgroundVariant.Dots}
+            gap={20}
+            size={1}
+            color="#334155"
+          />
+          <Controls />
+          <MiniMap
+            nodeColor={(node) => {
+              if (node.type === 'sensor') return '#06b6d4'
+              if (node.type === 'filter') return '#8b5cf6'
+              if (node.type === 'alert') return '#f59e0b'
+              return '#64748b'
+            }}
+            maskColor="rgba(10, 17, 30, 0.75)"
+          />
+        </ReactFlow>
+      </div>
+
+      {selectedEdgeId && (
+        <div className="edge-actions" style={{ margin: '15px 0' }}>
+          <p>Connection selected.</p>
+          <button
+            onClick={handleDeleteSelectedEdge}
+            style={{
+              backgroundColor: '#dc2626',
+              color: 'white',
+              padding: '10px 16px',
+              border: 'none',
+              borderRadius: '6px',
+              cursor: 'pointer',
+            }}
+          >
+            Delete Selected Connection
+          </button>
+        </div>
+      )}
 
       {selectedNode && (
-  <aside className="node-config-panel">
-    <h3>Node Configuration</h3>
-    <p>Selected: {selectedNode.type}</p>
+        <aside className="node-config-panel">
+          <h3>Node Configuration</h3>
+          <p>Selected: {selectedNode.type}</p>
 
-    {selectedNode.type === 'sensor' && (
-      <>
-        <label>Registered Device</label>
+          {selectedNode.type === 'sensor' && (
+            <>
+              <label>Registered Device</label>
+              <select
+                value={selectedNode.data.deviceId || ''}
+                onChange={(event) => {
+                  const selectedDevice = registeredDevices.find(
+                    (device) => device.deviceId === event.target.value
+                  )
 
-<select
-  value={selectedNode.data.deviceId || ''}
-  onChange={(e) => {
-    const selectedDevice = registeredDevices.find(
-      (device) => device.deviceId === e.target.value
-    )
+                  updateNodeData('deviceId', event.target.value)
 
-    updateNodeData('deviceId', e.target.value)
+                  if (selectedDevice) {
+                    updateNodeData('location', selectedDevice.location)
+                    updateNodeData('deviceName', selectedDevice.name)
+                  }
+                }}
+              >
+                <option value="">Select a registered device</option>
+                {registeredDevices.map((device) => (
+                  <option key={device.deviceId} value={device.deviceId}>
+                    {device.deviceId} - {device.name}
+                  </option>
+                ))}
+              </select>
 
-    if (selectedDevice) {
-      updateNodeData('location', selectedDevice.location)
-      updateNodeData('deviceName', selectedDevice.name)
-    }
-  }}
->
-  <option value="">Select a registered device</option>
+              {registeredDevices.length === 0 && (
+                <p>No registered devices found. Register a device first.</p>
+              )}
 
-  {registeredDevices.map((device) => (
-    <option key={device.deviceId} value={device.deviceId}>
-      {device.deviceId} - {device.name}
-    </option>
-  ))}
-</select>
+              <label>Metric</label>
+              <select
+                value={selectedNode.data.metric || 'Temperature'}
+                onChange={(event) =>
+                  updateNodeData('metric', event.target.value)
+                }
+              >
+                <option>Temperature</option>
+                <option>Humidity</option>
+                <option>Pressure</option>
+                <option>Voltage</option>
+              </select>
+            </>
+          )}
 
-        <label>Metric</label>
-       <select
-  value={selectedNode.data.metric || 'Temperature'}
-  onChange={(e) => updateNodeData('metric', e.target.value)}
->
-  <option>Temperature</option>
-  <option>Humidity</option>
-  <option>Pressure</option>
-  <option>Voltage</option>
-</select>
-      </>
-    )}
+          {selectedNode.type === 'filter' && (
+            <>
+              <label>Window Size</label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={selectedNode.data.windowSize ?? 10}
+                onChange={(event) =>
+                  updateNodeData(
+                    'windowSize',
+                    event.target.value === ''
+                      ? ''
+                      : Math.max(1, Number(event.target.value))
+                  )
+                }
+              />
+            </>
+          )}
 
-    {selectedNode.type === 'filter' && (
-      <>
-        <label>Window Size</label>
-       <input
-  type="number"
-  min="1"
-  value={selectedNode.data.windowSize ?? 10}
-  onChange={(e) =>
-    updateNodeData('windowSize', Math.max(1, Number(e.target.value)))
-  }
-/>
-      </>
-    )}
+          {selectedNode.type === 'alert' && (
+            <>
+              <label>Condition</label>
+              <select
+                value={selectedNode.data.condition || 'Greater than'}
+                onChange={(event) =>
+                  updateNodeData('condition', event.target.value)
+                }
+              >
+                <option>Greater than</option>
+                <option>Less than</option>
+                <option>Equal to</option>
+              </select>
 
-    {selectedNode.type === 'alert' && (
-      <>
-        <label>Condition</label>
-       <select
-  value={selectedNode.data.condition || 'Greater than'}
-  onChange={(e) => updateNodeData('condition', e.target.value)}
->
-  <option>Greater than</option>
-  <option>Less than</option>
-  <option>Equal to</option>
-</select>
+              <label>Threshold</label>
+              <input
+                type="number"
+                value={selectedNode.data.threshold ?? 50}
+                onChange={(event) =>
+                  updateNodeData(
+                    'threshold',
+                    event.target.value === '' ? '' : Number(event.target.value)
+                  )
+                }
+              />
+            </>
+          )}
 
-        <label>Threshold</label>
-       <input
-  type="number"
-  value={selectedNode.data.threshold ?? 50}
-  onChange={(e) => updateNodeData('threshold', Number(e.target.value))}
-/>
-      </>
-    )}
+          <button
+            onClick={handleDeleteSelectedNode}
+            style={{
+              backgroundColor: '#dc2626',
+              color: 'white',
+              padding: '10px',
+              borderRadius: '6px',
+              border: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            Delete Selected Node
+          </button>
 
-
-    <button
-  onClick={handleDeleteSelectedNode}
-  style={{
-    backgroundColor: '#dc2626',
-    color: 'white',
-    padding: '10px',
-    borderRadius: '6px',
-    border: 'none',
-    cursor: 'pointer',
-  }}
->
-  Delete Selected Node
-</button>
-
-    <button onClick={() => setSelectedNodeId(null)}>
-      Close Settings
-    </button>
-  </aside>
-)}
-
+          <button onClick={() => setSelectedNodeId(null)}>
+            Close Settings
+          </button>
+        </aside>
+      )}
     </section>
   )
 }
