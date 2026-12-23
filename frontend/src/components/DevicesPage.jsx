@@ -1,39 +1,67 @@
 
 import { useEffect, useRef, useState } from 'react'
-import { Cpu, RefreshCw, Plus, Pencil, X, Save, Trash2 } from 'lucide-react'
+import {
+  Cpu,
+  RefreshCw,
+  Plus,
+  Pencil,
+  X,
+  Save,
+  Trash2,
+} from 'lucide-react'
 import socket from '../socket'
+
+const metricOptions = [
+  'Temperature',
+  'Humidity',
+  'Pressure',
+  'Vibration',
+  'Air Quality',
+  'Flow Rate',
+]
 
 function DevicesPage() {
   const [devices, setDevices] = useState([])
   const [selectedDevice, setSelectedDevice] = useState(null)
   const [deviceHistory, setDeviceHistory] = useState([])
-    const [deviceStats, setDeviceStats] = useState({
-            totalReadings: 0,
-            latestValue: 0,
-            highestValue: 0,
-            lowestValue: 0,
-            averageValue: 0,
-          })
-const [historyLoading, setHistoryLoading] = useState(false)
-const [historyError, setHistoryError] = useState('')
+
+  const [deviceStats, setDeviceStats] = useState({
+    totalReadings: 0,
+    latestValue: 0,
+    highestValue: 0,
+    lowestValue: 0,
+    averageValue: 0,
+  })
+
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+
   const deletedDeviceIdsRef = useRef(new Set())
+
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [updating, setUpdating] = useState(false)
+
+  // New device registration form
   const [form, setForm] = useState({
     deviceId: '',
     name: '',
     location: '',
+    metric: 'Temperature',
   })
+
   const [message, setMessage] = useState('')
-
   const [editingDeviceId, setEditingDeviceId] = useState(null)
-const [editForm, setEditForm] = useState({
-  name: '',
-  location: '',
-})
-const [updating, setUpdating] = useState(false)
 
+  // Existing device edit form
+  const [editForm, setEditForm] = useState({
+    name: '',
+    location: '',
+    metric: 'Temperature',
+  })
+
+  // Fetch registered devices and latest telemetry
   const fetchDevices = async () => {
     try {
       setLoading(true)
@@ -51,14 +79,15 @@ const [updating, setUpdating] = useState(false)
       const deviceResult = await deviceResponse.json()
       const telemetryResult = await telemetryResponse.json()
 
-
       deletedDeviceIdsRef.current = new Set(
-  deviceResult.deletedDeviceIds || []
-)
+        deviceResult.deletedDeviceIds || []
+      )
+
       const latestReadings = new Map()
 
-      telemetryResult.data.forEach((reading) => {
+      ;(telemetryResult.data || []).forEach((reading) => {
         const deviceId = reading.metadata?.deviceId
+
         if (!deviceId) return
 
         if (!latestReadings.has(deviceId)) {
@@ -68,20 +97,20 @@ const [updating, setUpdating] = useState(false)
 
       const allDevices = new Map()
 
-      // Add devices discovered from telemetry.
-     latestReadings.forEach((reading, deviceId) => {
-  if (deletedDeviceIdsRef.current.has(deviceId)) return
+      // Add devices discovered through telemetry
+      latestReadings.forEach((reading, deviceId) => {
+        if (deletedDeviceIdsRef.current.has(deviceId)) return
 
-  allDevices.set(deviceId, {
-    deviceId,
-    name: deviceId,
-    location: reading.metadata?.location || 'Unknown',
-    latestReading: reading,
-  })
-})
+        allDevices.set(deviceId, {
+          deviceId,
+          name: deviceId,
+          location: reading.metadata?.location || 'Unknown',
+          latestReading: reading,
+        })
+      })
 
-      // Add manually registered device details.
-      deviceResult.data.forEach((device) => {
+      // Add manually registered device details
+      ;(deviceResult.data || []).forEach((device) => {
         allDevices.set(device.deviceId, {
           ...allDevices.get(device.deviceId),
           ...device,
@@ -97,7 +126,7 @@ const [updating, setUpdating] = useState(false)
     }
   }
 
-  // Load devices and receive live telemetry.
+  // Load devices and receive live telemetry
   useEffect(() => {
     fetchDevices()
 
@@ -115,22 +144,24 @@ const [updating, setUpdating] = useState(false)
 
         incomingReadings.forEach((reading) => {
           const deviceId = reading.metadata?.deviceId
+
           if (!deviceId) return
 
           const existing = updatedDevices.get(deviceId)
 
-          // Update existing device or discover a new one.
-         if (!existing) {
-  if (deletedDeviceIdsRef.current.has(deviceId)) return
+          // Discover a new device
+          if (!existing) {
+            if (deletedDeviceIdsRef.current.has(deviceId)) return
 
-  updatedDevices.set(deviceId, {
-    deviceId,
-    name: deviceId,
-    location: reading.metadata?.location || 'Unknown',
-    latestReading: reading,
-  })
-  return
-}
+            updatedDevices.set(deviceId, {
+              deviceId,
+              name: deviceId,
+              location: reading.metadata?.location || 'Unknown',
+              latestReading: reading,
+            })
+
+            return
+          }
 
           const oldReading = existing.latestReading
 
@@ -156,9 +187,7 @@ const [updating, setUpdating] = useState(false)
     }
   }, [])
 
-  // Refresh displayed device status every 30 seconds.
-
-
+  // Refresh displayed device status every 30 seconds
   useEffect(() => {
     const interval = setInterval(() => {
       setDevices((previousDevices) => [...previousDevices])
@@ -166,71 +195,74 @@ const [updating, setUpdating] = useState(false)
 
     return () => clearInterval(interval)
   }, [])
-  // Fetch historical telemetry for the selected device.
-useEffect(() => {
-  if (!selectedDevice) {
-    setDeviceHistory([])
-    return
-  }
 
-  const fetchDeviceHistory = async () => {
-    try {
-      setHistoryLoading(true)
-      setHistoryError('')
-
-      const params = new URLSearchParams({
-        deviceId: selectedDevice.deviceId,
-        limit: '50',
-      })
-
-      const response = await fetch(
-        `http://localhost:5000/api/telemetry/history?${params}`
-      )
-
-      const result = await response.json()
-
-      if (!response.ok) {
-        throw new Error(result.message || 'Unable to load telemetry history.')
-      }
-
-      const readings = result.data || []
-
-setDeviceHistory(readings)
-
-const values = readings
-  .map((reading) => Number(reading.value))
-  .filter((value) => Number.isFinite(value))
-
-if (values.length > 0) {
-  setDeviceStats({
-    totalReadings: values.length,
-    latestValue: values[values.length - 1],
-    highestValue: Math.max(...values),
-    lowestValue: Math.min(...values),
-    averageValue:
-      values.reduce((total, value) => total + value, 0) / values.length,
-  })
-} else {
-  setDeviceStats({
-    totalReadings: 0,
-    latestValue: 0,
-    highestValue: 0,
-    lowestValue: 0,
-    averageValue: 0,
-  })
-}
-
-
-    } catch (err) {
-      setHistoryError(err.message)
-    } finally {
-      setHistoryLoading(false)
+  // Fetch historical telemetry for selected device
+  useEffect(() => {
+    if (!selectedDevice) {
+      setDeviceHistory([])
+      return
     }
-  }
 
-  fetchDeviceHistory()
-}, [selectedDevice?.deviceId])
+    const fetchDeviceHistory = async () => {
+      try {
+        setHistoryLoading(true)
+        setHistoryError('')
 
+        const params = new URLSearchParams({
+          deviceId: selectedDevice.deviceId,
+          limit: '50',
+        })
+
+        const response = await fetch(
+          `http://localhost:5000/api/telemetry/history?${params}`
+        )
+
+        const result = await response.json()
+
+        if (!response.ok) {
+          throw new Error(
+            result.message || 'Unable to load telemetry history.'
+          )
+        }
+
+        const readings = result.data || []
+
+        setDeviceHistory(readings)
+
+        const values = readings
+          .map((reading) => Number(reading.value))
+          .filter((value) => Number.isFinite(value))
+
+        if (values.length > 0) {
+          setDeviceStats({
+            totalReadings: values.length,
+            latestValue: values[values.length - 1],
+            highestValue: Math.max(...values),
+            lowestValue: Math.min(...values),
+            averageValue:
+              values.reduce((total, value) => total + value, 0) /
+              values.length,
+          })
+        } else {
+          setDeviceStats({
+            totalReadings: 0,
+            latestValue: 0,
+            highestValue: 0,
+            lowestValue: 0,
+            averageValue: 0,
+          })
+        }
+      } catch (err) {
+        setHistoryError(err.message)
+      } finally {
+        setHistoryLoading(false)
+      }
+    }
+
+    fetchDeviceHistory()
+  }, [selectedDevice?.deviceId])
+
+  // Handle registration form changes
   const handleInputChange = (event) => {
     const { name, value } = event.target
 
@@ -240,8 +272,10 @@ if (values.length > 0) {
     }))
   }
 
+  // Register a new device
   const handleAddDevice = async (event) => {
     event.preventDefault()
+
     setSaving(true)
     setMessage('')
     setError('')
@@ -267,6 +301,7 @@ if (values.length > 0) {
         deviceId: '',
         name: '',
         location: '',
+        metric: 'Temperature',
       })
 
       await fetchDevices()
@@ -277,116 +312,128 @@ if (values.length > 0) {
     }
   }
 
-
-  // Start editing a registered device
-
+  // View device details
   const handleViewDetails = (device) => {
-
     setDeviceStats({
-  totalReadings: 0,
-  latestValue: 0,
-  highestValue: 0,
-  lowestValue: 0,
-  averageValue: 0,
-})
-  setSelectedDevice(device)
-  setDeviceHistory([])
-  setHistoryError('')
-}
-const handleEditDevice = (device) => {
-  setEditingDeviceId(device.deviceId)
+      totalReadings: 0,
+      latestValue: 0,
+      highestValue: 0,
+      lowestValue: 0,
+      averageValue: 0,
+    })
 
-  setEditForm({
-    name: device.name,
-    location: device.location,
-  })
+    setSelectedDevice(device)
+    setDeviceHistory([])
+    setHistoryError('')
+  }
 
-  setMessage('')
-  setError('')
-}
+  // Start editing a device
+  const handleEditDevice = (device) => {
+    setEditingDeviceId(device.deviceId)
 
-// Update device details
-const handleUpdateDevice = async (event) => {
-  event.preventDefault()
+    setEditForm({
+      name: device.name || '',
+      location: device.location || '',
+      metric:
+        device.metric ||
+        device.latestReading?.metadata?.metric ||
+        'Temperature',
+    })
 
-  setUpdating(true)
-  setMessage('')
-  setError('')
+    setMessage('')
+    setError('')
+  }
 
-  try {
-    const response = await fetch(
-      `http://localhost:5000/api/devices/${encodeURIComponent(editingDeviceId)}`,
-      {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(editForm),
+  // Update device details
+  const handleUpdateDevice = async (event) => {
+    event.preventDefault()
+
+    setUpdating(true)
+    setMessage('')
+    setError('')
+
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/devices/${encodeURIComponent(editingDeviceId)}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(editForm),
+        }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.message || 'Unable to update device.')
       }
-    )
 
-    const result = await response.json()
+      setMessage('Device updated successfully!')
+      setEditingDeviceId(null)
 
-    if (!response.ok) {
-      throw new Error(result.message || 'Unable to update device.')
+      await fetchDevices()
+    } catch (err) {
+      setError(err.message || 'Unable to update device.')
+    } finally {
+      setUpdating(false)
     }
+  }
 
-    setMessage('Device updated successfully!')
+  // Cancel editing
+  const handleCancelEdit = () => {
     setEditingDeviceId(null)
 
-    await fetchDevices()
-  } catch (err) {
-    setError(err.message || 'Unable to update device.')
-  } finally {
-    setUpdating(false)
+    setEditForm({
+      name: '',
+      location: '',
+      metric: 'Temperature',
+    })
   }
-}
 
-// Cancel editing
-const handleCancelEdit = () => {
-  setEditingDeviceId(null)
-  setEditForm({
-    name: '',
-    location: '',
-  })
-}
-
-// Delete a registered device
-const handleDeleteDevice = async (deviceId) => {
-  const confirmed = window.confirm(
-    `Are you sure you want to delete device ${deviceId}? Telemetry history will be preserved.`
-  )
-
-  if (!confirmed) return
-
-  setError('')
-  setMessage('')
-
-  try {
-    const response = await fetch(
-      `http://localhost:5000/api/devices/${encodeURIComponent(deviceId)}`,
-      {
-        method: 'DELETE',
-      }
+  // Delete a registered device
+  const handleDeleteDevice = async (deviceId) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete device ${deviceId}? Telemetry history will be preserved.`
     )
 
-    const result = await response.json()
+    if (!confirmed) return
 
-    if (!response.ok) {
-      throw new Error(result.message || 'Unable to delete device.')
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/devices/${encodeURIComponent(deviceId)}`,
+        {
+          method: 'DELETE',
+        }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.message || 'Unable to delete device.')
+      }
+
+      setMessage(
+        'Device deleted successfully. Telemetry history is preserved.'
+      )
+
+      if (editingDeviceId === deviceId) {
+        handleCancelEdit()
+      }
+
+      if (selectedDevice?.deviceId === deviceId) {
+        setSelectedDevice(null)
+      }
+
+      await fetchDevices()
+    } catch (err) {
+      setError(err.message || 'Unable to delete device.')
     }
-
-    setMessage('Device deleted successfully. Telemetry history is preserved.')
-
-    if (editingDeviceId === deviceId) {
-      handleCancelEdit()
-    }
-
-    await fetchDevices()
-  } catch (err) {
-    setError(err.message || 'Unable to delete device.')
   }
-}
 
   return (
     <div className="dashboard-content">
@@ -427,6 +474,20 @@ const handleDeleteDevice = async (deviceId) => {
               required
             />
 
+            {/* Metric selection for new device */}
+            <select
+              name="metric"
+              value={form.metric}
+              onChange={handleInputChange}
+              required
+            >
+              {metricOptions.map((metric) => (
+                <option key={metric} value={metric}>
+                  {metric}
+                </option>
+              ))}
+            </select>
+
             <button type="submit" disabled={saving}>
               <Plus size={16} />
               {saving ? 'Registering...' : 'Add Device'}
@@ -440,234 +501,275 @@ const handleDeleteDevice = async (deviceId) => {
           </p>
         )}
 
+        {error && (
+          <p style={{ color: '#f87171', marginTop: '12px' }}>
+            {error}
+          </p>
+        )}
+
         {editingDeviceId && (
-  <form
-    onSubmit={handleUpdateDevice}
-    className="device-edit-form"
-    style={{
-      marginTop: '20px',
-      padding: '18px',
-      border: '1px solid #334155',
-      borderRadius: '10px',
-      background: '#111827',
-    }}
-  >
-    <div className="panel-heading">
-      <h3>Edit Device: {editingDeviceId}</h3>
+          <form
+            onSubmit={handleUpdateDevice}
+            className="device-edit-form"
+            style={{
+              marginTop: '20px',
+              padding: '18px',
+              border: '1px solid #334155',
+              borderRadius: '10px',
+              background: '#111827',
+            }}
+          >
+            <div className="panel-heading">
+              <h3>Edit Device: {editingDeviceId}</h3>
 
-      <button type="button" onClick={handleCancelEdit}>
-        <X size={16} />
-        Cancel
-      </button>
-    </div>
+              <button type="button" onClick={handleCancelEdit}>
+                <X size={16} />
+                Cancel
+              </button>
+            </div>
 
-    <div className="device-form-grid">
-      <input
-        type="text"
-        placeholder="Device Name"
-        value={editForm.name}
-        onChange={(event) =>
-          setEditForm((previous) => ({
-            ...previous,
-            name: event.target.value,
-          }))
-        }
-        required
-      />
+            <div className="device-form-grid">
+              <input
+                type="text"
+                placeholder="Device Name"
+                value={editForm.name}
+                onChange={(event) =>
+                  setEditForm((previous) => ({
+                    ...previous,
+                    name: event.target.value,
+                  }))
+                }
+                required
+              />
 
-      <input
-        type="text"
-        placeholder="Location"
-        value={editForm.location}
-        onChange={(event) =>
-          setEditForm((previous) => ({
-            ...previous,
-            location: event.target.value,
-          }))
-        }
-        required
-      />
+              <input
+                type="text"
+                placeholder="Location"
+                value={editForm.location}
+                onChange={(event) =>
+                  setEditForm((previous) => ({
+                    ...previous,
+                    location: event.target.value,
+                  }))
+                }
+                required
+              />
 
-      <button type="submit" disabled={updating}>
-        <Save size={16} />
-        {updating ? 'Saving...' : 'Save Changes'}
-      </button>
-    </div>
-  </form>
-)}
+              {/* Metric selection when editing a device */}
+              <select
+                value={editForm.metric}
+                onChange={(event) =>
+                  setEditForm((previous) => ({
+                    ...previous,
+                    metric: event.target.value,
+                  }))
+                }
+                required
+              >
+                {metricOptions.map((metric) => (
+                  <option key={metric} value={metric}>
+                    {metric}
+                  </option>
+                ))}
+              </select>
 
-{selectedDevice && (
-  <section
-    className="panel"
-    style={{
-      marginBottom: '24px',
-      padding: '20px',
-      background: '#111827',
-      border: '1px solid #334155',
-    }}
-  >
-    <div className="panel-heading">
-      <div>
-        <h3>Device Details</h3>
-        <p>Complete information about the selected device.</p>
-      </div>
+              <button type="submit" disabled={updating}>
+                <Save size={16} />
+                {updating ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        )}
 
-      <button
-        type="button"
-        className="text-button"
-        onClick={() => setSelectedDevice(null)}
-      >
-        <X size={16} />
-        Close
-      </button>
-    </div>
+        {selectedDevice && (
+          <section
+            className="panel"
+            style={{
+              marginBottom: '24px',
+              padding: '20px',
+              background: '#111827',
+              border: '1px solid #334155',
+            }}
+          >
+            <div className="panel-heading">
+              <div>
+                <h3>Device Details</h3>
+                <p>Complete information about the selected device.</p>
+              </div>
 
-    <div className="device-form-grid">
-      <div>
-        <p>Device ID</p>
-        <strong>{selectedDevice.deviceId}</strong>
-      </div>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setSelectedDevice(null)}
+              >
+                <X size={16} />
+                Close
+              </button>
+            </div>
 
-      <div>
-        <p>Device Name</p>
-        <strong>{selectedDevice.name}</strong>
-      </div>
+            <div className="device-form-grid">
+              <div>
+                <p>Device ID</p>
+                <strong>{selectedDevice.deviceId}</strong>
+              </div>
 
-      <div>
-        <p>Location</p>
-        <strong>{selectedDevice.location}</strong>
-      </div>
+              <div>
+                <p>Device Name</p>
+                <strong>{selectedDevice.name}</strong>
+              </div>
 
-      <div>
-        <p>Metric</p>
-        <strong>
-          {selectedDevice.latestReading?.metadata?.metric || 'No data'}
-        </strong>
-      </div>
+              <div>
+                <p>Location</p>
+                <strong>{selectedDevice.location}</strong>
+              </div>
 
-      <div>
-        <p>Latest Reading</p>
-        <strong>
-          {selectedDevice.latestReading
-            ? `${selectedDevice.latestReading.value} ${selectedDevice.latestReading.unit || ''}`
-            : 'No readings yet'}
-        </strong>
-      </div>
+              <div>
+                <p>Metric</p>
+                <strong>
+                  {selectedDevice.metric ||
+                    selectedDevice.latestReading?.metadata?.metric ||
+                    'Not specified'}
+                </strong>
+              </div>
 
-      <div>
-        <p>Last Received</p>
-        <strong>
-          {selectedDevice.latestReading
-            ? new Date(selectedDevice.latestReading.timestamp).toLocaleString()
-            : 'No data received'}
-        </strong>
-      </div>
-      <div>
-  <p>Device Status</p>
-  {(() => {
-    const reading = selectedDevice.latestReading
-    const isActive =
-      reading &&
-      Date.now() - new Date(reading.timestamp).getTime() <=
-        5 * 60 * 1000
+              <div>
+                <p>Latest Reading</p>
+                <strong>
+                  {selectedDevice.latestReading
+                    ? `${selectedDevice.latestReading.value} ${selectedDevice.latestReading.unit || ''}`
+                    : 'No readings yet'}
+                </strong>
+              </div>
 
-    return (
-      <strong style={{
-        color: !reading
-          ? '#fbbf24'
-          : isActive
-            ? '#4ade80'
-            : '#f87171',
-      }}>
-        {!reading
-          ? 'Waiting for Data'
-          : isActive
-            ? 'Active'
-            : 'Inactive'}
-      </strong>
-    )
-  })()}
-</div>
-    </div>
-    <div style={{ marginTop: '28px' }}>
-  <h3>Telemetry History</h3>
+              <div>
+                <p>Last Received</p>
+                <strong>
+                  {selectedDevice.latestReading
+                    ? new Date(
+                        selectedDevice.latestReading.timestamp
+                      ).toLocaleString()
+                    : 'No data received'}
+                </strong>
+              </div>
 
-<div
-  style={{
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-    gap: '12px',
-    marginBottom: '20px',
-  }}
->
-  <div className="panel">
-    <p>Total Readings</p>
-    <h3>{deviceStats.totalReadings}</h3>
-  </div>
+              <div>
+                <p>Device Status</p>
 
-  <div className="panel">
-    <p>Latest Value</p>
-    <h3>{deviceStats.latestValue}</h3>
-  </div>
+                {(() => {
+                  const reading = selectedDevice.latestReading
 
-  <div className="panel">
-    <p>Highest Value</p>
-    <h3>{deviceStats.highestValue}</h3>
-  </div>
+                  const isActive =
+                    reading &&
+                    Date.now() -
+                      new Date(reading.timestamp).getTime() <=
+                      5 * 60 * 1000
 
-  <div className="panel">
-    <p>Lowest Value</p>
-    <h3>{deviceStats.lowestValue}</h3>
-  </div>
+                  return (
+                    <strong
+                      style={{
+                        color: !reading
+                          ? '#fbbf24'
+                          : isActive
+                            ? '#4ade80'
+                            : '#f87171',
+                      }}
+                    >
+                      {!reading
+                        ? 'Waiting for Data'
+                        : isActive
+                          ? 'Active'
+                          : 'Inactive'}
+                    </strong>
+                  )
+                })()}
+              </div>
+            </div>
 
-  <div className="panel">
-    <p>Average Value</p>
-    <h3>{deviceStats.averageValue.toFixed(2)}</h3>
-  </div>
-</div>
+            <div style={{ marginTop: '28px' }}>
+              <h3>Telemetry History</h3>
 
-  <p style={{ color: '#94a3b8' }}>
-    Previous sensor readings for this device.
-  </p>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns:
+                    'repeat(auto-fit, minmax(140px, 1fr))',
+                  gap: '12px',
+                  marginBottom: '20px',
+                }}
+              >
+                <div className="panel">
+                  <p>Total Readings</p>
+                  <h3>{deviceStats.totalReadings}</h3>
+                </div>
 
-  {historyLoading ? (
-    <p>Loading telemetry history...</p>
-  ) : historyError ? (
-    <p style={{ color: '#f87171' }}>{historyError}</p>
-  ) : deviceHistory.length === 0 ? (
-    <p>No historical readings found.</p>
-  ) : (
-    <div className="table-wrapper">
-      <table>
-        <thead>
-          <tr>
-            <th>DATE & TIME</th>
-            <th>METRIC</th>
-            <th>VALUE</th>
-            <th>UNIT</th>
-          </tr>
-        </thead>
+                <div className="panel">
+                  <p>Latest Value</p>
+                  <h3>{deviceStats.latestValue}</h3>
+                </div>
 
-        <tbody>
-          {[...deviceHistory].reverse().map((reading, index) => (
-            <tr key={`${reading.timestamp}-${index}`}>
-              <td>
-                {new Date(reading.timestamp).toLocaleString()}
-              </td>
-              <td>{reading.metadata?.metric || '—'}</td>
-              <td>
-                <strong>{reading.value}</strong>
-              </td>
-              <td>{reading.unit || '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )}
-</div>
-  </section>
-)}
+                <div className="panel">
+                  <p>Highest Value</p>
+                  <h3>{deviceStats.highestValue}</h3>
+                </div>
+
+                <div className="panel">
+                  <p>Lowest Value</p>
+                  <h3>{deviceStats.lowestValue}</h3>
+                </div>
+
+                <div className="panel">
+                  <p>Average Value</p>
+                  <h3>{deviceStats.averageValue.toFixed(2)}</h3>
+                </div>
+              </div>
+
+              <p style={{ color: '#94a3b8' }}>
+                Previous sensor readings for this device.
+              </p>
+
+              {historyLoading ? (
+                <p>Loading telemetry history...</p>
+              ) : historyError ? (
+                <p style={{ color: '#f87171' }}>{historyError}</p>
+              ) : deviceHistory.length === 0 ? (
+                <p>No historical readings found.</p>
+              ) : (
+                <div className="table-wrapper">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>DATE & TIME</th>
+                        <th>METRIC</th>
+                        <th>VALUE</th>
+                        <th>UNIT</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {[...deviceHistory].reverse().map((reading, index) => (
+                        <tr key={`${reading.timestamp}-${index}`}>
+                          <td>
+                            {new Date(
+                              reading.timestamp
+                            ).toLocaleString()}
+                          </td>
+
+                          <td>{reading.metadata?.metric || '—'}</td>
+
+                          <td>
+                            <strong>{reading.value}</strong>
+                          </td>
+
+                          <td>{reading.unit || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
         <div className="panel-heading" style={{ marginTop: '28px' }}>
           <div>
@@ -676,11 +778,13 @@ const handleDeleteDevice = async (deviceId) => {
           </div>
 
           <button
+            type="button"
             className="text-button"
             onClick={fetchDevices}
             disabled={loading}
           >
-            <RefreshCw size={15} /> Refresh
+            <RefreshCw size={15} />
+            Refresh
           </button>
         </div>
 
@@ -712,7 +816,8 @@ const handleDeleteDevice = async (deviceId) => {
 
                   const isActive =
                     reading &&
-                    Date.now() - new Date(reading.timestamp).getTime() <=
+                    Date.now() -
+                      new Date(reading.timestamp).getTime() <=
                       5 * 60 * 1000
 
                   return (
@@ -722,18 +827,25 @@ const handleDeleteDevice = async (deviceId) => {
                           <div className="device-icon">
                             <Cpu size={17} />
                           </div>
+
                           <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => handleViewDetails(device)}
-                        >
-                          {device.deviceId}
-                        </button>
+                            type="button"
+                            className="text-button"
+                            onClick={() => handleViewDetails(device)}
+                          >
+                            {device.deviceId}
+                          </button>
                         </div>
                       </td>
 
                       <td>{device.name}</td>
-                      <td>{reading?.metadata?.metric || '—'}</td>
+
+                      <td>
+                        {device.metric ||
+                          reading?.metadata?.metric ||
+                          '—'}
+                      </td>
+
                       <td>{device.location}</td>
 
                       <td>
@@ -748,49 +860,73 @@ const handleDeleteDevice = async (deviceId) => {
 
                       <td>
                         {reading
-                          ? new Date(reading.timestamp).toLocaleString()
+                          ? new Date(
+                              reading.timestamp
+                            ).toLocaleString()
                           : '—'}
                       </td>
 
                       <td>
                         {!reading ? (
-                          <span style={{ color: '#fbbf24', fontWeight: 600 }}>
+                          <span
+                            style={{
+                              color: '#fbbf24',
+                              fontWeight: 600,
+                            }}
+                          >
                             ● Waiting for Data
                           </span>
                         ) : isActive ? (
-                          <span style={{ color: '#4ade80', fontWeight: 600 }}>
+                          <span
+                            style={{
+                              color: '#4ade80',
+                              fontWeight: 600,
+                            }}
+                          >
                             ● Active
                           </span>
                         ) : (
-                          <span style={{ color: '#f87171', fontWeight: 600 }}>
+                          <span
+                            style={{
+                              color: '#f87171',
+                              fontWeight: 600,
+                            }}
+                          >
                             ● Inactive
                           </span>
                         )}
                       </td>
 
-                              <td>
-                    <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => handleEditDevice(device)}
-                      >
-                        <Pencil size={14} />
-                        Edit
-                      </button>
+                      <td>
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: '12px',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => handleEditDevice(device)}
+                          >
+                            <Pencil size={14} />
+                            Edit
+                          </button>
 
-    <button
-      type="button"
-      className="text-button"
-      style={{ color: '#f87171' }}
-      onClick={() => handleDeleteDevice(device.deviceId)}
-    >
-      <Trash2 size={14} />
-      Delete
-    </button>
-  </div>
-</td>
-
+                          <button
+                            type="button"
+                            className="text-button"
+                            style={{ color: '#f87171' }}
+                            onClick={() =>
+                              handleDeleteDevice(device.deviceId)
+                            }
+                          >
+                            <Trash2 size={14} />
+                            Delete
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   )
                 })}
@@ -799,7 +935,13 @@ const handleDeleteDevice = async (deviceId) => {
           </div>
         )}
 
-        <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '16px' }}>
+        <p
+          style={{
+            color: '#94a3b8',
+            fontSize: '12px',
+            marginTop: '16px',
+          }}
+        >
           Active means telemetry was received within the last 5 minutes.
         </p>
       </section>

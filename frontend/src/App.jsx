@@ -33,6 +33,7 @@ import './App.css'
 import WorkflowEditor from './components/WorkflowEditor'
 import DevicesPage from './components/DevicesPage'
 import AnalyticsPage from './components/AnalyticsPage'
+import AlertsPage from './components/AlertsPage'
 
 const telemetryData = [
   { time: '09:00', value: 32 },
@@ -277,7 +278,7 @@ const activeDeviceCount = devices.filter(
               >
                 <Icon size={19} />
                 <span>{item.name}</span>
-                {item.name === 'Alerts' && <span className="nav-count">3</span>}
+                {item.name === 'Alerts' && alerts.length > 0 && <span className="nav-count">{alerts.length}</span>}
               </button>
             )
           })}
@@ -471,6 +472,8 @@ const activeDeviceCount = devices.filter(
           <DevicesPage />
         ) : activePage === 'Analytics' ? (
           <AnalyticsPage />
+        ) : activePage === 'Alerts' ? (
+          <AlertsPage />
         ) : activePage === 'Workflow Builder' ? (
           <div className="dashboard-content">
             <WorkflowEditor />

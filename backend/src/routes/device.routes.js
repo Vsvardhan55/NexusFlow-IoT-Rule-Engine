@@ -5,17 +5,17 @@ import { getDatabase } from '../config/database.js'
 const router = Router()
 
 // Register a new device
-
 router.post('/', async (req, res, next) => {
   try {
     const deviceId = String(req.body.deviceId || '').trim()
     const name = String(req.body.name || '').trim()
     const location = String(req.body.location || '').trim()
+    const metric = String(req.body.metric || '').trim()
 
-    if (!deviceId || !name || !location) {
+    if (!deviceId || !name || !location || !metric) {
       return res.status(400).json({
         success: false,
-        message: 'Device ID, name and location are required.',
+        message: 'Device ID, name, location and metric are required.',
       })
     }
 
@@ -23,11 +23,9 @@ router.post('/', async (req, res, next) => {
 
     await devices.createIndex({ deviceId: 1 }, { unique: true })
 
-    // Check whether this device already exists
     const existingDevice = await devices.findOne({ deviceId })
 
     if (existingDevice) {
-      // Reject an already active device
       if (!existingDevice.deletedAt) {
         return res.status(409).json({
           success: false,
@@ -35,13 +33,13 @@ router.post('/', async (req, res, next) => {
         })
       }
 
-      // Restore a previously deleted device
       await devices.updateOne(
         { deviceId, deletedAt: { $exists: true } },
         {
           $set: {
             name,
             location,
+            metric,
             updatedAt: new Date(),
           },
           $unset: {
@@ -53,15 +51,15 @@ router.post('/', async (req, res, next) => {
       return res.status(200).json({
         success: true,
         message: 'Previously deleted device restored successfully.',
-        data: { deviceId, name, location },
+        data: { deviceId, name, location, metric },
       })
     }
 
-    // Register a completely new device
     await devices.insertOne({
       deviceId,
       name,
       location,
+      metric,
       createdAt: new Date(),
       updatedAt: new Date(),
     })
@@ -69,7 +67,7 @@ router.post('/', async (req, res, next) => {
     return res.status(201).json({
       success: true,
       message: 'Device registered successfully.',
-      data: { deviceId, name, location },
+      data: { deviceId, name, location, metric },
     })
   } catch (error) {
     if (error.code === 11000) {
@@ -83,8 +81,6 @@ router.post('/', async (req, res, next) => {
   }
 })
 
-
-// Get all registered devices
 // Get all active devices and deleted device IDs
 router.get('/', async (req, res, next) => {
   try {
@@ -113,38 +109,39 @@ router.get('/', async (req, res, next) => {
   }
 })
 
-
-// Update device name and location
+// Update device details
 router.put('/:deviceId', async (req, res, next) => {
   try {
     const deviceId = req.params.deviceId
     const name = String(req.body.name || '').trim()
     const location = String(req.body.location || '').trim()
+    const metric = String(req.body.metric || '').trim()
 
-    if (!name || !location) {
+    if (!name || !location || !metric) {
       return res.status(400).json({
         success: false,
-        message: 'Device name and location are required.',
+        message: 'Device name, location and metric are required.',
       })
     }
 
     const result = await getDatabase()
       .collection('devices')
-     .updateOne(
-  { deviceId },
-  {
-    $set: {
-      name,
-      location,
-      updatedAt: new Date(),
-    },
-    $setOnInsert: {
-      deviceId,
-      createdAt: new Date(),
-    },
-  },
-  { upsert: true }
-)
+      .updateOne(
+        { deviceId, deletedAt: { $exists: false } },
+        {
+          $set: {
+            name,
+            location,
+            metric,
+            updatedAt: new Date(),
+          },
+          $setOnInsert: {
+            deviceId,
+            createdAt: new Date(),
+          },
+        },
+        { upsert: true }
+      )
 
     if (result.matchedCount === 0 && result.upsertedCount === 0) {
       return res.status(404).json({
@@ -156,16 +153,14 @@ router.put('/:deviceId', async (req, res, next) => {
     return res.json({
       success: true,
       message: 'Device updated successfully.',
-      data: { deviceId, name, location },
+      data: { deviceId, name, location, metric },
     })
   } catch (error) {
     next(error)
   }
 })
 
-
-// Soft-delete a registered device
-
+// Soft-delete a device
 router.delete('/:deviceId', async (req, res, next) => {
   try {
     const deviceId = req.params.deviceId
@@ -197,14 +192,15 @@ router.delete('/:deviceId', async (req, res, next) => {
   }
 })
 
-
-
 // Get one device by ID
 router.get('/:deviceId', async (req, res, next) => {
   try {
     const device = await getDatabase()
       .collection('devices')
-      .findOne({ deviceId: req.params.deviceId })
+      .findOne({
+        deviceId: req.params.deviceId,
+        deletedAt: { $exists: false },
+      })
 
     if (!device) {
       return res.status(404).json({
